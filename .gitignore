@@ -1,0 +1,10 @@
+/target
+/testgame
+/shot*.png
+/dist
+/logs
+/baseline.sha256
+/baseline.partial
+/launcher.ini
+/baseline_build.log
+/tools/__pycache__
