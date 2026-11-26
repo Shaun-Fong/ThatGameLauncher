@@ -1,0 +1,104 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RELEASE_TAG: ${{ github.ref_name }}
+
+jobs:
+  windows:
+    name: Build and publish Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Verify tag matches Cargo.toml version
+        shell: pwsh
+        run: |
+          $tag = $env:RELEASE_TAG
+          $line = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if ($null -eq $line) {
+            throw "Cargo.toml 中找不到 version。"
+          }
+          $version = $line.Matches[0].Groups[1].Value
+          if ($tag -ne "v$version") {
+            throw "Tag $tag 与 Cargo.toml 版本 v$version 不一致。请先更新 Cargo.toml 中的 version。"
+          }
+          Write-Host "Tag $tag matches Cargo.toml version $version"
+
+      - name: Run tests
+        shell: pwsh
+        run: cargo test --locked
+
+      - name: Build release executable
+        shell: pwsh
+        run: cargo build --release --locked
+
+      - name: Package release
+        shell: pwsh
+        run: |
+          $tag = $env:RELEASE_TAG
+          $stage = Join-Path $env:RUNNER_TEMP "package"
+          if (Test-Path -LiteralPath $stage) {
+            Remove-Item -LiteralPath $stage -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+
+          Copy-Item -LiteralPath "target/release/ThatGameLauncher.exe" -Destination $stage
+          Copy-Item -LiteralPath "README.md" -Destination $stage
+          Copy-Item -LiteralPath "LICENSE" -Destination $stage
+
+          $zip = "ThatGameLauncher-$tag-windows-x64.zip"
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -Force
+
+          $files = @($zip, "target/release/ThatGameLauncher.exe")
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $file)"
+          }
+          $lines | Set-Content -LiteralPath "SHA256SUMS.txt" -Encoding ascii
+          Get-Content -LiteralPath "SHA256SUMS.txt"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ThatGameLauncher-${{ github.ref_name }}
+          path: |
+            ThatGameLauncher-*-windows-x64.zip
+            SHA256SUMS.txt
+            target/release/ThatGameLauncher.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ThatGameLauncher ${{ github.ref_name }}
+          files: |
+            ThatGameLauncher-${{ github.ref_name }}-windows-x64.zip
+            SHA256SUMS.txt
+            target/release/ThatGameLauncher.exe
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          draft: false

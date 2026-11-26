@@ -1,5 +1,8 @@
 # ThatGameLauncher
 
+[![CI](https://github.com/Shaun-Fong/ThatGameLauncher/actions/workflows/ci.yml/badge.svg)](https://github.com/Shaun-Fong/ThatGameLauncher/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Shaun-Fong/ThatGameLauncher)](https://github.com/Shaun-Fong/ThatGameLauncher/releases)
+
 一个原生 Win32 的游戏启动器：启动前先校验游戏目录，校验不通过就不启动。
 
 - 单个 exe，静态 CRT，不依赖 VC++ 运行库
@@ -140,6 +143,23 @@ cargo build --release
 - `opt-level = "s"`、fat LTO、`codegen-units = 1`、`panic = "abort"`、`strip = true`；
 - 通过 `embed-manifest` 嵌入 Common Controls v6、Per-Monitor V2 DPI 与 long path 支持；
 - 通过 `winresource` 把 `logo.ico` 编译进 exe 资源，窗口和任务栏使用同一图标。
+
+## 持续集成与发布
+
+仓库包含两个 GitHub Actions 工作流：
+
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：在 `windows-latest` 上运行 `cargo fmt --check`、`cargo test` 和 `cargo build --release`，并上传可执行文件 artifact。
+- [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*` 标签时触发。先检查标签与 `Cargo.toml` 的 `version` 一致，再运行测试、构建 release，生成包含 `ThatGameLauncher.exe`、`README.md`、`LICENSE` 的 ZIP 和 `SHA256SUMS.txt`，最后创建 GitHub Release。
+
+发布新版本时同步修改 `Cargo.toml` 的 `version`，然后打标签：
+
+```powershell
+# 例如 Cargo.toml 中为 version = "0.1.0"
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+标签与 `Cargo.toml` 版本不一致时，发布工作流会直接失败，避免生成错误版本号的 Release。
 
 ## 已知限制
 
