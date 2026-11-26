@@ -999,7 +999,7 @@ unsafe fn build_controls(hwnd: HWND, state: &mut AppState) {
     state.controls.button_overwrite_save = create_control(
         hwnd,
         w!("BUTTON"),
-        "覆盖存档",
+        "导入存档",
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         ID_OVERWRITE_SAVE,
         s(276),
@@ -1277,10 +1277,10 @@ impl AppState {
             return;
         }
         if let Err(err) = self.sync_config(false) {
-            message_error(Some(self.hwnd), &err, "无法覆盖存档");
+            message_error(Some(self.hwnd), &err, "无法导入存档");
             return;
         }
-        let archive = match dialogs::pick_zip(self.hwnd, "选择要覆盖的存档压缩包") {
+        let archive = match dialogs::pick_zip(self.hwnd, "选择要导入的存档压缩包") {
             Ok(Some(path)) => path,
             Ok(None) => return,
             Err(err) => {
@@ -1296,7 +1296,7 @@ impl AppState {
              此操作不可撤销，确定继续？",
             archive.display()
         );
-        if !ask_yes_no(Some(self.hwnd), &question, "覆盖存档") {
+        if !ask_yes_no(Some(self.hwnd), &question, "导入存档") {
             return;
         }
         spawn_import_save(self, archive);
@@ -1402,7 +1402,7 @@ fn spawn_import_save(state: &mut AppState, archive: PathBuf) {
     let data_dir = state.cfg.data_dir_path();
     prepare_save_job(
         state,
-        "正在覆盖存档…",
+        "正在导入存档…",
         "正在解压并检查压缩包；请勿关闭启动器。",
     );
 
@@ -1731,18 +1731,18 @@ fn handle_import_save_done(state: &mut AppState, result: Result<save::ImportRepo
         Ok(report) => {
             set_status(
                 state,
-                "存档已覆盖",
+                "存档已导入",
                 &format!(
                     "{} 个文件，{}。",
                     report.files,
                     util::format_bytes(report.bytes)
                 ),
             );
-            message_info(Some(state.hwnd), &report.text(), "覆盖存档完成");
+            message_info(Some(state.hwnd), &report.text(), "导入存档完成");
         }
         Err(err) => {
-            set_status(state, "覆盖存档失败", &err);
-            message_error(Some(state.hwnd), &err, "覆盖存档失败");
+            set_status(state, "导入存档失败", &err);
+            message_error(Some(state.hwnd), &err, "导入存档失败");
         }
     }
     state.set_busy_ui();

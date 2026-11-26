@@ -75,17 +75,11 @@ pub fn start(cfg: &Config) -> Result<StartedGame, String> {
     std::fs::create_dir_all(&logs_dir)
         .map_err(|e| format!("创建日志目录失败：{}（{}）", logs_dir.display(), e))?;
 
-    let mut warnings = Vec::new();
+    let warnings = Vec::new();
     let victory_dir = victory
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
-    if !victory_dir.join("D3D12").join("D3D12Core.dll").is_file() {
-        warnings.push(format!(
-            "未找到 {}，若游戏无法启动请检查 D3D12 文件。",
-            victory_dir.join("D3D12").join("D3D12Core.dll").display()
-        ));
-    }
 
     let log_path = logs_dir.join(format!("victory-{}.log", util::file_timestamp()));
     let mut log = std::fs::File::create(&log_path)

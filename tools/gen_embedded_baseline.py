@@ -30,6 +30,9 @@ def log(line):
 def collect(directory, root, out):
     with os.scandir(directory) as it:
         for entry in it:
+            if entry.name.lower().endswith(".torrent"):
+                log("SKIP torrent %s" % entry.path)
+                continue
             try:
                 st = entry.stat(follow_symlinks=False)
             except OSError as exc:

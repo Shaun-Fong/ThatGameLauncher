@@ -1,6 +1,6 @@
 [package]
 name = "that-game-launcher"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "Small native Windows launcher with game file integrity verification"
 license = "GPL-3.0-only"

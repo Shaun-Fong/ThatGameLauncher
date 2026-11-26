@@ -29,6 +29,20 @@ pub fn normalize_key(rel: &str) -> String {
     rel.replace('/', "\\").to_lowercase()
 }
 
+/// Torrent sidecar files are not part of the game payload. They are skipped by
+/// scanning and also filtered out of existing baselines, so adding or removing
+/// a `.torrent` file never changes the verification result.
+fn is_ignored_name(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".torrent")
+}
+
+fn is_ignored_rel(rel: &str) -> bool {
+    rel.rsplit(|c| c == '\\' || c == '/')
+        .next()
+        .map(is_ignored_name)
+        .unwrap_or(false)
+}
+
 #[derive(Default)]
 pub struct Scan {
     pub entries: Vec<Entry>,
@@ -68,6 +82,11 @@ fn walk(
             }
         };
         let path = item.path();
+        if let Some(name) = path.file_name() {
+            if is_ignored_name(&name.to_string_lossy()) {
+                continue;
+            }
+        }
         // Use symlink_metadata: DirEntry::metadata follows reparse points, which
         // would let a junction pull files from outside the game directory into
         // the baseline. symlink_metadata reports the reparse attribute itself.
@@ -215,6 +234,9 @@ fn parse_manifest(
             .parse::<u64>()
             .map_err(|_| format!("基线第 {} 行的修改时间无效", index + 1))?;
         let rel = parts[3].to_string();
+        if is_ignored_rel(&rel) {
+            continue;
+        }
         if let Err(err) = validate_rel(&rel) {
             return Err(format!("基线第 {} 行：{err}", index + 1));
         }
@@ -244,7 +266,10 @@ fn parse_manifest(
 }
 
 pub fn baseline_text(root: &Path, entries: &[Entry]) -> Result<String, String> {
-    let mut sorted: Vec<&Entry> = entries.iter().collect();
+    let mut sorted: Vec<&Entry> = entries
+        .iter()
+        .filter(|entry| !is_ignored_rel(&entry.rel))
+        .collect();
     sorted.sort_by_key(|entry| entry.key());
 
     let mut out = String::new();
@@ -318,7 +343,10 @@ pub fn read_partial() -> Result<Option<Partial>, String> {
 }
 
 pub fn write_partial(root: &Path, entries: &[Entry]) -> Result<(), String> {
-    let mut sorted: Vec<&Entry> = entries.iter().collect();
+    let mut sorted: Vec<&Entry> = entries
+        .iter()
+        .filter(|entry| !is_ignored_rel(&entry.rel))
+        .collect();
     sorted.sort_by_key(|entry| entry.key());
 
     let mut out = String::new();
@@ -394,6 +422,55 @@ mod tests {
         assert_eq!(a.size, 3);
         let b = scan.entries.iter().find(|e| e.rel == "sub\\b.bin").unwrap();
         assert_eq!(b.size, 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scan_ignores_torrent_files() {
+        let dir = temp_dir("torrent-scan");
+        std::fs::write(dir.join("a.txt"), b"abc").unwrap();
+        std::fs::write(dir.join("sidecar.torrent"), b"not part of the game").unwrap();
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub").join("keep.bin"), b"keep").unwrap();
+        std::fs::write(dir.join("sub").join("other.TORRENT"), b"ignored").unwrap();
+
+        let scan = scan_game_dir(&dir).unwrap();
+        let rels: Vec<&str> = scan
+            .entries
+            .iter()
+            .map(|entry| entry.rel.as_str())
+            .collect();
+        assert_eq!(rels, vec!["a.txt", "sub\\keep.bin"]);
+        assert!(is_ignored_rel(r"sub\other.TORRENT"));
+        assert!(is_ignored_rel("sidecar.torrent"));
+        assert!(!is_ignored_rel("sidecar.torrent.bak"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn baseline_ignores_torrent_entries() {
+        let dir = temp_dir("torrent-baseline");
+        let file = dir.join("baseline.sha256");
+        let entries = vec![
+            Entry {
+                rel: "a.txt".into(),
+                size: 1,
+                mtime: 7,
+                sha256: "a".repeat(64),
+            },
+            Entry {
+                rel: "sidecar.torrent".into(),
+                size: 2,
+                mtime: 8,
+                sha256: "b".repeat(64),
+            },
+        ];
+        write_baseline_to(&file, Path::new("D:\\Game"), &entries).unwrap();
+        let parsed = read_baseline_from(&file).unwrap().unwrap();
+        assert_eq!(parsed.entries.len(), 1);
+        assert_eq!(parsed.entries[0].rel, "a.txt");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

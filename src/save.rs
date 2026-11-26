@@ -41,7 +41,7 @@ impl ImportReport {
             ImportLayout::DataRoot => "压缩包根目录内容",
         };
         let mut text = format!(
-            "存档已覆盖。\r\n\
+            "存档已导入。\r\n\
              来源：{}\r\n\
              布局：{}\r\n\
              写入：{} 个文件，{}\r\n\
@@ -77,7 +77,7 @@ impl BackupReport {
             "存档已备份（仅包含 7952987A\\saves）。\r\n\
              文件：{}\r\n\
              内容：{} 个文件，{}\r\n\r\n\
-             可以将这个压缩包放到安全的位置；需要时使用“覆盖存档”恢复。",
+             可以将这个压缩包放到安全的位置；需要时使用“导入存档”恢复。",
             self.path.display(),
             self.files,
             crate::util::format_bytes(self.bytes)
