@@ -154,9 +154,9 @@ cargo build --release
 发布新版本时同步修改 `Cargo.toml` 的 `version`，然后打标签：
 
 ```powershell
-# 例如 Cargo.toml 中为 version = "0.1.0"
-git tag v0.1.0
-git push origin v0.1.0
+# 例如 Cargo.toml 中为 version = "1.0.0"
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 标签与 `Cargo.toml` 版本不一致时，发布工作流会直接失败，避免生成错误版本号的 Release。
