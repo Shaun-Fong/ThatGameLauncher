@@ -4,37 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use crate::config::{Config, GAME_EXE_NAME};
+use crate::params;
 use crate::util;
-
-/// The tuning variables Play.cmd sets before launching victory. Keeping them in
-/// one place makes the launcher behave like the reference script.
-const PROFILE_ENV: &[(&str, &str)] = &[
-    ("VICTORY_LOG", "info"),
-    ("VICTORY_TEXTURE_NO_WAIT", "1"),
-    ("VICTORY_WIDE_BACK", "1"),
-    ("VICTORY_CARD_REHASH_RUNS", "1"),
-    ("VICTORY_JOIN_COPIES", "1"),
-    ("VICTORY_RELAY_COPY", "1"),
-    ("VICTORY_MAP_THREADS", "1"),
-    ("VICTORY_TITLE_PRIORITIES", "0"),
-    ("VICTORY_CARD_AWAKE", "1"),
-    ("VICTORY_SHOW_AFTER", "1"),
-    ("VICTORY_AMBIENT", "0.8"),
-    ("VICTORY_D3D12_DRED", "light"),
-    ("VICTORY_SKIP_PIPELINES", "none"),
-    ("VICTORY_UNDER_WIDE", "0"),
-    ("VICTORY_LAND_ECHO", "0"),
-    ("VICTORY_LATE_WAIT_LISTS", "32"),
-    ("VICTORY_RELAY", "1"),
-    ("VICTORY_CARD_STEPS", "0"),
-    ("VICTORY_STALL_HOLD", "1"),
-    ("VICTORY_TABLES_AT_LANDING", "1"),
-    ("VICTORY_PAGE_WRITES", "1"),
-    ("VICTORY_REFLECTION", "miss"),
-    ("VICTORY_AMBIENT_MIN", "0.08"),
-    ("VICTORY_TABLE_LAYOUTS", "0"),
-    ("VICTORY_SHARED_READS", "0"),
-];
 
 pub struct StartedGame {
     pub child: Child,
@@ -58,6 +29,7 @@ pub fn start(cfg: &Config) -> Result<StartedGame, String> {
     if !game_exe.is_file() {
         return Err(format!("游戏主程序不存在：{}", game_exe.display()));
     }
+    params::validate(&cfg.launch_params)?;
     for (label, path) in [("数据目录", &data_dir), ("缓存目录", &cache_dir)] {
         if crate::config::path_is_within(path, &game_dir) {
             return Err(format!(
@@ -103,8 +75,8 @@ pub fn start(cfg: &Config) -> Result<StartedGame, String> {
             cmd.env_remove(key);
         }
     }
-    for (key, value) in PROFILE_ENV {
-        cmd.env(key, value);
+    for param in &cfg.launch_params {
+        cmd.env(&param.key, &param.value);
     }
     cmd.env("VICTORY_GAME_DIR", &game_dir);
     cmd.env("VICTORY_DATA_DIR", &data_dir);
@@ -134,8 +106,8 @@ pub fn start(cfg: &Config) -> Result<StartedGame, String> {
     let _ = writeln!(log, "# game_dir={}", game_dir.display());
     let _ = writeln!(log, "# data_dir={}", data_dir.display());
     let _ = writeln!(log, "# cache_dir={}", cache_dir.display());
-    for (key, value) in PROFILE_ENV {
-        let _ = writeln!(log, "# env {key}={value}");
+    for param in &cfg.launch_params {
+        let _ = writeln!(log, "# env {}={}", param.key, param.value);
     }
     let _ = writeln!(log, "# env VICTORY_GAME_DIR={}", game_dir.display());
     let _ = writeln!(log, "# env VICTORY_DATA_DIR={}", data_dir.display());

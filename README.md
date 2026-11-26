@@ -6,9 +6,9 @@
 一个原生 Win32 的游戏启动器：启动前先校验游戏目录，校验不通过就不启动。
 
 - 单个 exe，静态 CRT，不依赖 VC++ 运行库
-- Release 体积约 0.75 MB，冷启动约 0.11–0.23 秒
+- Release 体积约 0.8 MB，冷启动约 0.11–0.23 秒
 - 不引入 GUI 框架，只用 Windows 自带的 User32 / ComCtl32 / BCrypt
-- 支持存档备份与覆盖：把 `data\7952987A\saves` 导出为 ZIP，或从 ZIP 恢复
+- 支持存档备份与导入：把 `data\7952987A\saves` 导出为 ZIP，或从 ZIP 恢复
 
 ## 它校验什么
 
@@ -66,7 +66,7 @@
 
 - 工作目录设为 `victory.exe` 所在目录；
 - 先清除从父进程继承的所有 `VICTORY_*` 环境变量；
-- 设置 Play.cmd 中的 25 个 profile 变量（`VICTORY_LOG=info`、`VICTORY_AMBIENT=0.8` 等）；
+- 设置用户在“启动参数”窗口里配置的环境变量（默认只有 `VICTORY_LOG=info`）；
 - 设置 `VICTORY_GAME_DIR`、`VICTORY_DATA_DIR`、`VICTORY_CACHE_DIR`；
 - 只检查 `victory.exe` 与游戏主程序是否存在，不检查 `victory.exe` 同目录的 `D3D12` 文件夹或 `D3D12Core.dll`；
 - 执行：
@@ -82,6 +82,36 @@ victory.exe run "<游戏目录>\game_scarlett_master.exe" --execute
 ```
 
 victory 的 stdout / stderr 会写入 `logs\victory-<时间>.log`，启动器本身不显示控制台窗口。游戏退出后，启动器会恢复窗口并显示退出码。
+
+## 启动参数
+
+点击主界面的 **启动参数…** 打开设置窗口。每行一个 `KEY=VALUE`，空行会被忽略；键不区分大小写，且不能重复。默认只带一条：
+
+```text
+VICTORY_LOG=info
+```
+
+窗口下方的 **导入** / **导出** 使用扁平 JSON 对象，例如：
+
+```json
+{
+  "VICTORY_LOG": "info",
+  "VICTORY_AMBIENT": "0.8",
+  "VICTORY_TEXTURE_NO_WAIT": "1"
+}
+```
+
+JSON 里的数字、布尔值和 `null` 会转换成字符串。导入会替换当前编辑框内容，导出会先校验当前文本再写文件；保存后才写入 `launcher.ini` 的 `launch_params`。
+
+每次点击 **开始游戏**、真正启动 victory 之前，启动器会检查 `<victory.exe 所在目录>\config.json`：
+
+- 文件不存在：忽略，使用当前启动参数；
+- 存在且当前参数为空：直接导入，然后启动；
+- 存在且键集合相同：静默采用文件里的值；
+- 存在但键集合不同：弹出“启动参数不一致”，询问是否用 `config.json` 重新导入；选择“否”则保留当前参数继续启动；
+- 文件无法读取或 JSON 无效：弹一次警告，保留当前参数继续启动。
+
+`launch_params` 在 `launcher.ini` 中存为单行 JSON，便于手工检查。
 
 ## 存档备份与导入
 
@@ -118,6 +148,7 @@ data_dir=D:\ThatGameLauncher\data
 cache_dir=D:\ThatGameLauncher\cache
 verify_mode=quick
 console_series_s=0
+launch_params={"VICTORY_LOG":"info"}
 ```
 
 - 相对路径以启动器目录为基准。
@@ -155,9 +186,9 @@ cargo build --release
 发布新版本时同步修改 `Cargo.toml` 的 `version`，然后打标签：
 
 ```powershell
-# 例如 Cargo.toml 中为 version = "1.0.1"
-git tag v1.0.1
-git push origin v1.0.1
+# 例如 Cargo.toml 中为 version = "1.0.2"
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
 标签与 `Cargo.toml` 版本不一致时，发布工作流会直接失败，避免生成错误版本号的 Release。
@@ -173,14 +204,14 @@ git push origin v1.0.1
 
 ## 测试
 
-当前单元测试覆盖 SHA-256 已知向量、文件哈希、目录扫描、`.torrent` 忽略、基线/断点往返、非法基线拒绝、相对路径穿越拒绝、路径包含判断与格式化函数，以及仅含 `7952987A\saves` 的存档 ZIP 备份后回导、根目录合并、压缩包路径穿越拒绝、缺少 saves 时拒绝备份。
+当前单元测试覆盖 SHA-256 已知向量、文件哈希、目录扫描、`.torrent` 忽略、基线/断点往返、非法基线拒绝、相对路径穿越拒绝、路径包含判断与格式化函数，启动参数的 JSON/行解析与校验，以及仅含 `7952987A\saves` 的存档 ZIP 备份后回导、根目录合并、压缩包路径穿越拒绝、缺少 saves 时拒绝备份。
 
 ```text
 cargo test
-# 20 passed
+# 27 passed
 ```
 
-手工冒烟测试覆盖：内置基线快速校验、快速校验通过/失败、完整校验、跳过校验直接启动、开始游戏与退出码、游戏退出后窗口恢复、数据目录位于游戏目录内时拒绝启动、真实 208 GB 游戏目录的快速校验、窗口图标与可点击仓库链接、通过保存对话框备份存档、通过文件对话框导入存档并校验结果。
+手工冒烟测试覆盖：内置基线快速校验、快速校验通过/失败、完整校验、跳过校验直接启动、开始游戏与退出码、游戏退出后窗口恢复、数据目录位于游戏目录内时拒绝启动、真实 208 GB 游戏目录的快速校验、窗口图标与可点击仓库链接、通过保存对话框备份存档、通过文件对话框导入存档并校验结果、启动参数窗口的编辑与保存。
 
 ## 许可证
 

@@ -85,19 +85,65 @@ pub fn pick_zip(owner: HWND, title: &str) -> Result<Option<PathBuf>, String> {
     show_and_take_path(&dialog, owner)
 }
 
+pub fn pick_json(owner: HWND, title: &str) -> Result<Option<PathBuf>, String> {
+    let dialog = create_dialog(title)?;
+    let filters = [
+        COMDLG_FILTERSPEC {
+            pszName: w!("JSON 文件 (*.json)"),
+            pszSpec: w!("*.json"),
+        },
+        COMDLG_FILTERSPEC {
+            pszName: w!("所有文件 (*.*)"),
+            pszSpec: w!("*.*"),
+        },
+    ];
+    unsafe {
+        dialog
+            .SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST)
+            .map_err(|e| format!("设置文件对话框失败：{e}"))?;
+        dialog
+            .SetFileTypes(&filters)
+            .map_err(|e| format!("设置文件类型过滤失败：{e}"))?;
+    }
+    show_and_take_path(&dialog, owner)
+}
+
 pub fn pick_save_zip(
     owner: HWND,
     title: &str,
     default_name: &str,
+) -> Result<Option<PathBuf>, String> {
+    let path = pick_save_file(owner, title, default_name, "zip", "ZIP 压缩包 (*.zip)")?;
+    Ok(path.map(|path| ensure_extension(path, "zip")))
+}
+
+pub fn pick_save_json(
+    owner: HWND,
+    title: &str,
+    default_name: &str,
+) -> Result<Option<PathBuf>, String> {
+    let path = pick_save_file(owner, title, default_name, "json", "JSON 文件 (*.json)")?;
+    Ok(path.map(|path| ensure_extension(path, "json")))
+}
+
+fn pick_save_file(
+    owner: HWND,
+    title: &str,
+    default_name: &str,
+    extension: &str,
+    filter_name: &str,
 ) -> Result<Option<PathBuf>, String> {
     let dialog: IFileSaveDialog =
         unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER) }
             .map_err(|e| format!("创建保存对话框失败：{e}"))?;
     let title = title_wide(title);
     let default_name = title_wide(default_name);
+    let extension_wide = title_wide(extension);
+    let filter_name = title_wide(filter_name);
+    let filter_spec = title_wide(&format!("*.{extension}"));
     let filters = [COMDLG_FILTERSPEC {
-        pszName: w!("ZIP 压缩包 (*.zip)"),
-        pszSpec: w!("*.zip"),
+        pszName: PCWSTR(filter_name.as_ptr()),
+        pszSpec: PCWSTR(filter_spec.as_ptr()),
     }];
     unsafe {
         dialog
@@ -107,7 +153,7 @@ pub fn pick_save_zip(
             .SetFileName(PCWSTR(default_name.as_ptr()))
             .map_err(|e| format!("设置默认文件名失败：{e}"))?;
         dialog
-            .SetDefaultExtension(w!("zip"))
+            .SetDefaultExtension(PCWSTR(extension_wide.as_ptr()))
             .map_err(|e| format!("设置默认扩展名失败：{e}"))?;
         dialog
             .SetOptions(
@@ -119,19 +165,20 @@ pub fn pick_save_zip(
             .map_err(|e| format!("设置文件类型过滤失败：{e}"))?;
     }
     let path = show_and_take_path(&dialog, owner)?;
-    Ok(path.map(ensure_zip_extension))
+    Ok(path.map(|path| ensure_extension(path, extension)))
 }
 
-fn ensure_zip_extension(path: PathBuf) -> PathBuf {
+fn ensure_extension(path: PathBuf, extension: &str) -> PathBuf {
     if path
         .extension()
-        .map(|ext| ext.eq_ignore_ascii_case("zip"))
+        .map(|ext| ext.eq_ignore_ascii_case(extension))
         .unwrap_or(false)
     {
         return path;
     }
     let mut name = path.into_os_string();
-    name.push(".zip");
+    name.push(".");
+    name.push(extension);
     PathBuf::from(name)
 }
 

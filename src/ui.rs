@@ -27,29 +27,33 @@ use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-    IsDialogMessageW, KillTimer, LoadCursorW, LoadImageW, MessageBoxW, PostMessageW,
-    PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow, SetTimer,
-    SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, BM_GETCHECK, BM_SETCHECK,
-    BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON, BS_GROUPBOX, BS_PUSHBUTTON,
-    ES_AUTOHSCROLL, GWLP_USERDATA, HCURSOR, HICON, HMENU, ICON_BIG, ICON_SMALL, IDC_ARROW,
-    IMAGE_ICON, LR_DEFAULTSIZE, LR_SHARED, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION,
-    MB_ICONWARNING, MB_OK, MB_YESNO, MESSAGEBOX_STYLE, MSG, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN,
-    SM_CYSMICON, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE,
-    WM_COMMAND, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_NCDESTROY, WM_NOTIFY, WM_SETFONT,
-    WM_SETICON, WM_TIMER, WNDCLASSW, WNDCLASS_STYLES, WS_BORDER, WS_CAPTION, WS_CHILD,
-    WS_EX_CONTROLPARENT, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    GetDlgItem, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW, IsWindow, KillTimer, LoadCursorW,
+    LoadImageW, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW,
+    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage,
+    BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON, BS_GROUPBOX,
+    BS_PUSHBUTTON, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_WANTRETURN, GWLP_USERDATA,
+    HCURSOR, HICON, HMENU, ICON_BIG, ICON_SMALL, IDC_ARROW, IMAGE_ICON, LR_DEFAULTSIZE, LR_SHARED,
+    MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO,
+    MESSAGEBOX_STYLE, MSG, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, SM_CYSMICON, SW_MINIMIZE,
+    SW_RESTORE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_NCDESTROY, WM_NOTIFY, WM_SETFONT, WM_SETICON, WM_TIMER,
+    WNDCLASSW, WNDCLASS_STYLES, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_CONTROLPARENT,
+    WS_EX_DLGMODALFRAME, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
+    WS_VISIBLE, WS_VSCROLL,
 };
 
 use crate::config::{self, Config, VerifyMode, GAME_EXE_NAME};
 use crate::dialogs;
 use crate::launch;
 use crate::manifest;
+use crate::params::{self, Param};
 use crate::save;
 use crate::util;
 use crate::verify::{self, Phase, Progress};
 
 const CLASS_NAME: PCWSTR = w!("ThatGameLauncherMainWindow");
+const PARAMS_CLASS_NAME: PCWSTR = w!("ThatGameLauncherParamsWindow");
 const WINDOW_TITLE: PCWSTR = w!("ThatGameLauncher - 游戏启动器");
 const TIMER_ID: usize = 1;
 const WM_JOB_DONE: u32 = WM_APP + 1;
@@ -71,11 +75,18 @@ const ID_ABOUT: i32 = 1105;
 const ID_EXIT: i32 = 1106;
 const ID_OVERWRITE_SAVE: i32 = 1107;
 const ID_BACKUP_SAVE: i32 = 1108;
+const ID_PARAMS: i32 = 1109;
 const ID_QUICK: i32 = 1200;
 const ID_FULL: i32 = 1201;
 const ID_SERIES: i32 = 1202;
 const ID_SKIP: i32 = 1203;
 const ID_REPO: i32 = 1204;
+const ID_PARAMS_IMPORT: i32 = 1300;
+const ID_PARAMS_EXPORT: i32 = 1301;
+const ID_PARAMS_SAVE: i32 = 1302;
+const ID_PARAMS_CANCEL: i32 = 1303;
+const ID_PARAMS_EDIT: i32 = 1304;
+const ID_PARAMS_STATUS: i32 = 1305;
 const REPO_URL: &str = "https://github.com/Shaun-Fong/ThatGameLauncher";
 
 const EMPTY_HWND: HWND = HWND(std::ptr::null_mut());
@@ -102,6 +113,7 @@ struct Controls {
     radio_skip: HWND,
     check_series: HWND,
     hint_full: HWND,
+    button_params: HWND,
     label_status: HWND,
     progress: HWND,
     label_detail: HWND,
@@ -144,6 +156,7 @@ impl Controls {
             radio_skip: EMPTY_HWND,
             check_series: EMPTY_HWND,
             hint_full: EMPTY_HWND,
+            button_params: EMPTY_HWND,
             label_status: EMPTY_HWND,
             progress: EMPTY_HWND,
             label_detail: EMPTY_HWND,
@@ -236,6 +249,7 @@ fn run_ui() -> Result<(), String> {
         unsafe { GetModuleHandleW(None) }.map_err(|e| format!("获取模块句柄失败：{e}"))?;
     let hinstance = HINSTANCE(hmodule.0);
     let (icon_big, icon_small) = register_class(hinstance)?;
+    register_params_class(hinstance)?;
 
     let system_dpi = unsafe { GetDpiForSystem() }.max(96);
     let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
@@ -383,6 +397,27 @@ fn register_class(hinstance: HINSTANCE) -> Result<(HICON, HICON), String> {
     Ok((icon, icon_small))
 }
 
+fn register_params_class(hinstance: HINSTANCE) -> Result<(), String> {
+    let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or(HCURSOR(std::ptr::null_mut()));
+    let wc = WNDCLASSW {
+        style: WNDCLASS_STYLES(0),
+        lpfnWndProc: Some(params_wndproc),
+        cbClsExtra: 0,
+        cbWndExtra: 0,
+        hInstance: hinstance,
+        hIcon: HICON(std::ptr::null_mut()),
+        hCursor: cursor,
+        hbrBackground: unsafe { GetSysColorBrush(COLOR_WINDOW) },
+        lpszMenuName: PCWSTR::null(),
+        lpszClassName: PARAMS_CLASS_NAME,
+    };
+    if unsafe { RegisterClassW(&wc) } == 0 {
+        let code = unsafe { GetLastError() };
+        return Err(format!("注册启动参数窗口类失败（错误码 {}）。", code.0));
+    }
+    Ok(())
+}
+
 impl AppState {
     fn new(hwnd: HWND, cfg: Config, dpi: u32) -> Self {
         let dpi = dpi.max(80);
@@ -438,6 +473,7 @@ impl AppState {
             controls.radio_full,
             controls.radio_skip,
             controls.check_series,
+            controls.button_params,
             controls.button_verify,
             controls.button_start,
             controls.button_overwrite_save,
@@ -553,7 +589,101 @@ impl AppState {
         Ok(())
     }
 
+    fn apply_launch_params(&mut self, imported: Vec<Param>, status: &str) {
+        let count = imported.len();
+        self.cfg.launch_params = imported;
+        if let Err(err) = self.cfg.save() {
+            message_warning(
+                Some(self.hwnd),
+                &format!("启动参数已载入，但配置无法保存：{err}"),
+                "启动参数",
+            );
+        }
+        set_status(self, status, &format!("共 {count} 个启动参数。"));
+    }
+
+    /// Before each launch, read `<victory dir>\config.json` when it exists.
+    /// An empty parameter list imports without asking; a different key set asks
+    /// first; an equal key set refreshes the values silently.
+    fn import_victory_launch_config(&mut self) {
+        let victory = self.cfg.victory_exe_path();
+        let Some(victory_dir) = victory.parent() else {
+            return;
+        };
+        let path = victory_dir.join("config.json");
+        if !path.is_file() {
+            return;
+        }
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) => {
+                message_warning(
+                    Some(self.hwnd),
+                    &format!("读取启动参数配置失败：{}（{err}）", path.display()),
+                    "启动参数",
+                );
+                return;
+            }
+        };
+        let imported = match params::parse_json(&text) {
+            Ok(params) => params,
+            Err(err) => {
+                message_warning(
+                    Some(self.hwnd),
+                    &format!("启动参数配置无效：{}（{err}）", path.display()),
+                    "启动参数",
+                );
+                return;
+            }
+        };
+
+        if self.cfg.launch_params.is_empty() {
+            self.apply_launch_params(imported, "已从 victory 目录导入启动参数。");
+            return;
+        }
+        if params::same_keys(&self.cfg.launch_params, &imported) {
+            if self.cfg.launch_params != imported {
+                self.apply_launch_params(imported, "已从 victory 目录更新启动参数。");
+            }
+            return;
+        }
+        if ask_yes_no(
+            Some(self.hwnd),
+            &format!(
+                "victory 目录下的 config.json 与当前启动参数的键不一致。\r\n\r\n\
+                 当前：{} 个参数\r\nconfig.json：{} 个参数\r\n\r\n\
+                 是否用 config.json 重新导入？",
+                self.cfg.launch_params.len(),
+                imported.len()
+            ),
+            "启动参数不一致",
+        ) {
+            self.apply_launch_params(imported, "已从 victory 目录重新导入启动参数。");
+        }
+    }
+
+    fn edit_launch_params(&mut self) {
+        if self.job_running || self.game_running {
+            return;
+        }
+        if let Some(updated) =
+            open_params_window(self.hwnd, self.font, self.dpi, &self.cfg.launch_params)
+        {
+            self.cfg.launch_params = updated;
+            if let Err(err) = self.cfg.save() {
+                message_error(Some(self.hwnd), &err, "保存启动参数失败");
+                return;
+            }
+            set_status(
+                self,
+                "启动参数已保存",
+                &format!("共 {} 个参数。", self.cfg.launch_params.len()),
+            );
+        }
+    }
+
     fn start_game(&mut self) {
+        self.import_victory_launch_config();
         let started = match launch::start(&self.cfg) {
             Ok(started) => started,
             Err(err) => {
@@ -878,6 +1008,18 @@ unsafe fn build_controls(hwnd: HWND, state: &mut AppState) {
         s(338),
         s(740),
         s(18),
+        font,
+    );
+    state.controls.button_params = create_control(
+        hwnd,
+        w!("BUTTON"),
+        "启动参数…",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
+        ID_PARAMS,
+        s(760),
+        s(304),
+        s(110),
+        s(26),
         font,
     );
 
@@ -1233,6 +1375,7 @@ impl AppState {
             ID_START => spawn_verify(self, true),
             ID_OVERWRITE_SAVE => self.choose_import_archive(),
             ID_BACKUP_SAVE => self.backup_save(),
+            ID_PARAMS => self.edit_launch_params(),
             ID_BUILD => spawn_build(self, true),
             ID_CANCEL => self.cancel_job(),
             ID_OPEN_LOG => self.open_last_log(),
@@ -1791,6 +1934,358 @@ fn handle_game_exited(state: &mut AppState, code: Option<i32>, log: PathBuf, com
             &format!("victory 退出码：{code_text}\r\n\r\n日志：{}", log.display()),
             "游戏进程已结束",
         );
+    }
+}
+
+struct ParamsState {
+    hwnd: HWND,
+    font: HFONT,
+    dpi: u32,
+    edit: HWND,
+    status: HWND,
+    result: Option<Vec<Param>>,
+}
+
+fn open_params_window(owner: HWND, font: HFONT, dpi: u32, current: &[Param]) -> Option<Vec<Param>> {
+    let hmodule = unsafe { GetModuleHandleW(None) }.ok()?;
+    let hinstance = HINSTANCE(hmodule.0);
+    let style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    let ex_style = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: ((720.0 * dpi as f64) / 96.0).round() as i32,
+        bottom: ((520.0 * dpi as f64) / 96.0).round() as i32,
+    };
+    if let Err(err) = unsafe { AdjustWindowRectEx(&mut rect, style, false, ex_style) } {
+        message_error(
+            Some(owner),
+            &format!("计算启动参数窗口尺寸失败：{err}"),
+            "启动参数",
+        );
+        return None;
+    }
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+    let mut owner_rect = RECT::default();
+    let centered = unsafe { GetWindowRect(owner, &mut owner_rect) }.is_ok();
+    let (x, y) = if centered {
+        (
+            owner_rect.left + ((owner_rect.right - owner_rect.left) - width) / 2,
+            owner_rect.top + ((owner_rect.bottom - owner_rect.top) - height) / 2,
+        )
+    } else {
+        (
+            (unsafe { GetSystemMetrics(SM_CXSCREEN) } - width) / 2,
+            (unsafe { GetSystemMetrics(SM_CYSCREEN) } - height) / 2,
+        )
+    };
+
+    let hwnd = match unsafe {
+        CreateWindowExW(
+            ex_style,
+            PARAMS_CLASS_NAME,
+            w!("启动参数设置"),
+            style,
+            x.max(0),
+            y.max(0),
+            width,
+            height,
+            Some(owner),
+            None,
+            Some(hinstance),
+            None,
+        )
+    } {
+        Ok(hwnd) => hwnd,
+        Err(err) => {
+            message_error(
+                Some(owner),
+                &format!("创建启动参数窗口失败：{err}"),
+                "启动参数",
+            );
+            return None;
+        }
+    };
+
+    let state = Box::new(ParamsState {
+        hwnd,
+        font,
+        dpi,
+        edit: EMPTY_HWND,
+        status: EMPTY_HWND,
+        result: None,
+    });
+    let state_ptr = Box::into_raw(state);
+    unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize) };
+
+    unsafe {
+        build_params_controls(hwnd, &mut *state_ptr, &params::to_lines(current));
+        if let Ok(edit) = GetDlgItem(Some(hwnd), ID_PARAMS_EDIT) {
+            (*state_ptr).edit = edit;
+        }
+        if let Ok(status) = GetDlgItem(Some(hwnd), ID_PARAMS_STATUS) {
+            (*state_ptr).status = status;
+        }
+        set_text(
+            (*state_ptr).status,
+            &format!(
+                "当前 {} 个参数；修改后点击“保存”，导入/导出使用 JSON 对象。",
+                current.len()
+            ),
+        );
+        let _ = EnableWindow(owner, false);
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = UpdateWindow(hwnd);
+        let _ = SetFocus(Some((*state_ptr).edit));
+    }
+
+    let mut msg = MSG::default();
+    while unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        let result = unsafe { GetMessageW(&mut msg, None, 0, 0) };
+        if result.0 <= 0 {
+            break;
+        }
+        if unsafe { IsDialogMessageW(hwnd, &msg) }.0 != 0 {
+            continue;
+        }
+        unsafe {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    if unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        let _ = unsafe { DestroyWindow(hwnd) };
+    }
+    unsafe {
+        let _ = EnableWindow(owner, true);
+        let _ = SetForegroundWindow(owner);
+    }
+
+    let state = unsafe { Box::from_raw(state_ptr) };
+    state.result
+}
+
+unsafe fn build_params_controls(hwnd: HWND, state: &mut ParamsState, initial: &str) {
+    let dpi = state.dpi;
+    let s = move |value: i32| ((value as f64) * (dpi as f64) / 96.0).round() as i32;
+    let font = state.font;
+
+    create_control(
+        hwnd,
+        w!("STATIC"),
+        "每行一个参数，格式：键=值。默认只发送 VICTORY_LOG=info。\r\n\
+         值作为环境变量传给 victory；VICTORY_GAME_DIR、VICTORY_DATA_DIR、VICTORY_CACHE_DIR 由启动器单独设置。",
+        WS_CHILD | WS_VISIBLE,
+        0,
+        s(16),
+        s(14),
+        s(688),
+        s(40),
+        font,
+    );
+    state.edit = create_control(
+        hwnd,
+        w!("EDIT"),
+        initial,
+        WS_CHILD
+            | WS_VISIBLE
+            | WS_TABSTOP
+            | WS_BORDER
+            | WS_VSCROLL
+            | WINDOW_STYLE((ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32),
+        ID_PARAMS_EDIT,
+        s(16),
+        s(60),
+        s(688),
+        s(378),
+        font,
+    );
+    state.status = create_control(
+        hwnd,
+        w!("STATIC"),
+        "修改后点击“保存”；导入/导出使用 JSON 对象。",
+        WS_CHILD | WS_VISIBLE,
+        ID_PARAMS_STATUS,
+        s(16),
+        s(444),
+        s(688),
+        s(20),
+        font,
+    );
+    create_control(
+        hwnd,
+        w!("BUTTON"),
+        "导入…",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
+        ID_PARAMS_IMPORT,
+        s(16),
+        s(474),
+        s(110),
+        s(32),
+        font,
+    );
+    create_control(
+        hwnd,
+        w!("BUTTON"),
+        "导出…",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
+        ID_PARAMS_EXPORT,
+        s(134),
+        s(474),
+        s(110),
+        s(32),
+        font,
+    );
+    create_control(
+        hwnd,
+        w!("BUTTON"),
+        "保存",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
+        ID_PARAMS_SAVE,
+        s(478),
+        s(474),
+        s(100),
+        s(32),
+        font,
+    );
+    create_control(
+        hwnd,
+        w!("BUTTON"),
+        "取消",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
+        ID_PARAMS_CANCEL,
+        s(586),
+        s(474),
+        s(100),
+        s(32),
+        font,
+    );
+}
+
+unsafe extern "system" fn params_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_COMMAND => {
+            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ParamsState;
+            if ptr.is_null() {
+                return LRESULT(0);
+            }
+            let state = &mut *ptr;
+            match (wparam.0 & 0xFFFF) as i32 {
+                ID_PARAMS_IMPORT => params_import(state),
+                ID_PARAMS_EXPORT => params_export(state),
+                ID_PARAMS_SAVE => {
+                    let edit = GetDlgItem(Some(hwnd), ID_PARAMS_EDIT).unwrap_or(state.edit);
+                    match params::parse_lines(&read_text(edit)) {
+                        Ok(updated) => {
+                            state.result = Some(updated);
+                            let _ = DestroyWindow(hwnd);
+                        }
+                        Err(err) => {
+                            message_error(
+                                Some(state.hwnd),
+                                &format!("启动参数格式有误：{err}"),
+                                "启动参数",
+                            );
+                            let _ = SetFocus(Some(state.edit));
+                        }
+                    }
+                }
+                ID_PARAMS_CANCEL => {
+                    let _ = DestroyWindow(hwnd);
+                }
+                _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            let _ = DestroyWindow(hwnd);
+            LRESULT(0)
+        }
+        WM_CTLCOLORSTATIC => {
+            let hdc = HDC(lparam.0 as *mut c_void);
+            unsafe {
+                SetBkMode(hdc, TRANSPARENT);
+            }
+            LRESULT(GetSysColorBrush(COLOR_WINDOW).0 as isize)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+fn params_import(state: &mut ParamsState) {
+    let path = match dialogs::pick_json(state.hwnd, "导入启动参数") {
+        Ok(Some(path)) => path,
+        Ok(None) => return,
+        Err(err) => {
+            message_error(Some(state.hwnd), &err, "导入启动参数失败");
+            return;
+        }
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) => {
+            message_error(
+                Some(state.hwnd),
+                &format!("读取 JSON 失败：{}（{err}）", path.display()),
+                "导入启动参数失败",
+            );
+            return;
+        }
+    };
+    match params::parse_json(&text) {
+        Ok(imported) => {
+            set_text(state.edit, &params::to_lines(&imported));
+            set_text(
+                state.status,
+                &format!("已导入 {} 个参数：{}", imported.len(), path.display()),
+            );
+        }
+        Err(err) => message_error(
+            Some(state.hwnd),
+            &format!("JSON 启动参数无效：{err}"),
+            "导入启动参数失败",
+        ),
+    }
+}
+
+fn params_export(state: &mut ParamsState) {
+    let parsed = match params::parse_lines(&read_text(state.edit)) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            message_error(
+                Some(state.hwnd),
+                &format!("启动参数格式有误：{err}"),
+                "导出启动参数失败",
+            );
+            return;
+        }
+    };
+    let path = match dialogs::pick_save_json(state.hwnd, "导出启动参数", "launch-params.json")
+    {
+        Ok(Some(path)) => path,
+        Ok(None) => return,
+        Err(err) => {
+            message_error(Some(state.hwnd), &err, "导出启动参数失败");
+            return;
+        }
+    };
+    let json = params::to_json(&parsed);
+    match util::atomic_write(&path, json.as_bytes()) {
+        Ok(()) => set_text(
+            state.status,
+            &format!("已导出 {} 个参数：{}", parsed.len(), path.display()),
+        ),
+        Err(err) => message_error(
+            Some(state.hwnd),
+            &format!("写入 JSON 失败：{err}"),
+            "导出启动参数失败",
+        ),
     }
 }
 

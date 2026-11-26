@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use crate::params::{self, Param};
+
 pub const APP_NAME: &str = "ThatGameLauncher";
 pub const GAME_EXE_NAME: &str = "game_scarlett_master.exe";
 pub const BASELINE_FILE: &str = "baseline.sha256";
@@ -51,6 +53,9 @@ pub struct Config {
     pub cache_dir: String,
     pub mode: VerifyMode,
     pub console_series_s: bool,
+    /// Environment variables sent to victory. Defaults to VICTORY_LOG only;
+    /// users can add the Play.cmd tuning variables in the settings window.
+    pub launch_params: Vec<Param>,
 }
 
 impl Default for Config {
@@ -62,6 +67,7 @@ impl Default for Config {
             cache_dir: default_cache_dir().to_string_lossy().into_owned(),
             mode: VerifyMode::Quick,
             console_series_s: false,
+            launch_params: params::default_params(),
         }
     }
 }
@@ -105,6 +111,11 @@ impl Config {
                         "1" | "true" | "yes" | "on"
                     )
                 }
+                "launch_params" => {
+                    if let Ok(parsed) = params::parse_json(&value) {
+                        cfg.launch_params = parsed;
+                    }
+                }
                 _ => {}
             }
         }
@@ -132,13 +143,15 @@ impl Config {
              data_dir={}\n\
              cache_dir={}\n\
              verify_mode={}\n\
-             console_series_s={}\n",
+             console_series_s={}\n\
+             launch_params={}\n",
             self.game_dir.trim(),
             self.victory_exe.trim(),
             self.data_dir.trim(),
             self.cache_dir.trim(),
             self.mode.as_str(),
             if self.console_series_s { 1 } else { 0 },
+            params::to_json_compact(&self.launch_params),
         );
         crate::util::atomic_write(&path, text.as_bytes())
     }

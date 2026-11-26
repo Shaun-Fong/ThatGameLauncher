@@ -5,6 +5,7 @@ mod dialogs;
 mod hash;
 mod launch;
 mod manifest;
+mod params;
 mod save;
 mod ui;
 mod util;
