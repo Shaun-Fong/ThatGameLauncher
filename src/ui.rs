@@ -11,35 +11,47 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    CreateFontW, GetSysColorBrush, SetBkMode, UpdateWindow, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
-    COLOR_WINDOW, DEFAULT_CHARSET, DEFAULT_PITCH, FF_DONTCARE, FW_NORMAL, HDC, HFONT,
-    OUT_DEFAULT_PRECIS, TRANSPARENT,
+use windows::Win32::Foundation::{
+    GetLastError, COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
 };
+use windows::Win32::Graphics::Gdi::{
+    AlphaBlend, BeginPaint, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection,
+    CreateFontW, CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect,
+    GetStockObject, GetSysColorBrush, InvalidateRect, SelectObject, SetBkColor, SetBkMode,
+    SetTextColor, UpdateWindow, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION,
+    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, DEFAULT_CHARSET, DEFAULT_PITCH,
+    DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+    FF_DONTCARE, FW_BOLD, FW_NORMAL, HBITMAP, HBRUSH, HDC, HFONT, HGDIOBJ, HOLLOW_BRUSH,
+    OUT_DEFAULT_PRECIS, PAINTSTRUCT, TRANSPARENT,
+};
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
+    WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnLoad,
+};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::{
-    InitCommonControlsEx, BST_CHECKED, BST_UNCHECKED, ICC_LINK_CLASS, ICC_PROGRESS_CLASS,
-    ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, NMHDR, NM_CLICK, NM_RETURN, PBM_SETPOS,
-    PBM_SETRANGE32, PBM_SETSTATE, PBST_NORMAL, PROGRESS_CLASSW,
+    InitCommonControlsEx, DRAWITEMSTRUCT, ICC_PROGRESS_CLASS, ICC_STANDARD_CLASSES,
+    INITCOMMONCONTROLSEX, ODS_DISABLED, ODS_SELECTED, ODT_BUTTON, PBM_SETPOS, PBM_SETRANGE32,
+    PBM_SETSTATE, PBST_NORMAL, PROGRESS_CLASSW,
 };
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRectEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GetDlgItem, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
+    GetClientRect, GetDlgItem, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, IsDialogMessageW, IsWindow, KillTimer, LoadCursorW,
     LoadImageW, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW,
     SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage,
-    BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON, BS_GROUPBOX,
-    BS_PUSHBUTTON, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_WANTRETURN, GWLP_USERDATA,
-    HCURSOR, HICON, HMENU, ICON_BIG, ICON_SMALL, IDC_ARROW, IMAGE_ICON, LR_DEFAULTSIZE, LR_SHARED,
-    MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO,
-    MESSAGEBOX_STYLE, MSG, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, SM_CYSMICON, SW_MINIMIZE,
-    SW_RESTORE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_NCDESTROY, WM_NOTIFY, WM_SETFONT, WM_SETICON, WM_TIMER,
-    WNDCLASSW, WNDCLASS_STYLES, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_CONTROLPARENT,
-    WS_EX_DLGMODALFRAME, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
+    BS_DEFPUSHBUTTON, BS_OWNERDRAW, BS_PUSHBUTTON, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE,
+    ES_WANTRETURN, GWLP_USERDATA, HCURSOR, HICON, HMENU, ICON_BIG, ICON_SMALL, IDC_ARROW,
+    IMAGE_ICON, LR_DEFAULTSIZE, LR_SHARED, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION,
+    MB_ICONWARNING, MB_OK, MB_YESNO, MESSAGEBOX_STYLE, MSG, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN,
+    SM_CYSMICON, SW_HIDE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
+    WM_CLOSE, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
+    WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_SETFONT,
+    WM_SETICON, WM_TIMER, WNDCLASSW, WNDCLASS_STYLES, WS_BORDER, WS_CAPTION, WS_CHILD,
+    WS_EX_APPWINDOW, WS_EX_CONTROLPARENT, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
     WS_VISIBLE, WS_VSCROLL,
 };
 
@@ -81,6 +93,10 @@ const ID_FULL: i32 = 1201;
 const ID_SERIES: i32 = 1202;
 const ID_SKIP: i32 = 1203;
 const ID_REPO: i32 = 1204;
+const ID_PAGE_HOME: i32 = 1400;
+const ID_PAGE_VERIFY: i32 = 1401;
+const ID_PAGE_SAVE: i32 = 1402;
+const ID_PAGE_SETTINGS: i32 = 1403;
 const ID_PARAMS_IMPORT: i32 = 1300;
 const ID_PARAMS_EXPORT: i32 = 1301;
 const ID_PARAMS_SAVE: i32 = 1302;
@@ -90,11 +106,34 @@ const ID_PARAMS_STATUS: i32 = 1305;
 const REPO_URL: &str = "https://github.com/Shaun-Fong/ThatGameLauncher";
 
 const EMPTY_HWND: HWND = HWND(std::ptr::null_mut());
+const BACKGROUND_JPEG: &[u8] = include_bytes!("../xbs_splash_bg.jpg");
+
+const COLOR_BG: COLORREF = COLORREF(0x0018_110B);
+const COLOR_PANEL: COLORREF = COLORREF(0x0014_0E0A);
+const COLOR_PANEL_2: COLORREF = COLORREF(0x0020_1811);
+const COLOR_ACCENT: COLORREF = COLORREF(0x0010_7C10);
+const COLOR_ACCENT_DARK: COLORREF = COLORREF(0x000C_5A0C);
+const COLOR_TEXT: COLORREF = COLORREF(0x00FF_FFFF);
+const COLOR_MUTED: COLORREF = COLORREF(0x00DC_E7F2);
+const COLOR_EDIT_BG: COLORREF = COLORREF(0x0024_1C14);
+const COLOR_DANGER: COLORREF = COLORREF(0x0020_2038);
+const COLOR_BOTTOM: COLORREF = COLORREF(0x000C_0906);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Home,
+    Verify,
+    Save,
+    Settings,
+}
+
+struct Background {
+    bitmap: HBITMAP,
+    width: i32,
+    height: i32,
+}
 
 struct Controls {
-    group_paths: HWND,
-    group_settings: HWND,
-    group_status: HWND,
     label_game: HWND,
     edit_game: HWND,
     browse_game: HWND,
@@ -114,6 +153,10 @@ struct Controls {
     check_series: HWND,
     hint_full: HWND,
     button_params: HWND,
+    label_home_info: HWND,
+    label_home_baseline: HWND,
+    label_home_hint: HWND,
+    label_save_note: HWND,
     label_status: HWND,
     progress: HWND,
     label_detail: HWND,
@@ -129,15 +172,16 @@ struct Controls {
     button_log: HWND,
     button_about: HWND,
     button_exit: HWND,
+    button_page_home: HWND,
+    button_page_verify: HWND,
+    button_page_save: HWND,
+    button_page_settings: HWND,
     link_repo: HWND,
 }
 
 impl Controls {
     fn new() -> Self {
         Self {
-            group_paths: EMPTY_HWND,
-            group_settings: EMPTY_HWND,
-            group_status: EMPTY_HWND,
             label_game: EMPTY_HWND,
             edit_game: EMPTY_HWND,
             browse_game: EMPTY_HWND,
@@ -157,6 +201,10 @@ impl Controls {
             check_series: EMPTY_HWND,
             hint_full: EMPTY_HWND,
             button_params: EMPTY_HWND,
+            label_home_info: EMPTY_HWND,
+            label_home_baseline: EMPTY_HWND,
+            label_home_hint: EMPTY_HWND,
+            label_save_note: EMPTY_HWND,
             label_status: EMPTY_HWND,
             progress: EMPTY_HWND,
             label_detail: EMPTY_HWND,
@@ -172,6 +220,10 @@ impl Controls {
             button_log: EMPTY_HWND,
             button_about: EMPTY_HWND,
             button_exit: EMPTY_HWND,
+            button_page_home: EMPTY_HWND,
+            button_page_verify: EMPTY_HWND,
+            button_page_save: EMPTY_HWND,
+            button_page_settings: EMPTY_HWND,
             link_repo: EMPTY_HWND,
         }
     }
@@ -200,6 +252,15 @@ struct AppState {
     cfg: Config,
     dpi: u32,
     font: HFONT,
+    font_title: HFONT,
+    font_page: HFONT,
+    font_section: HFONT,
+    font_small: HFONT,
+    font_button: HFONT,
+    panel_brush: HBRUSH,
+    edit_brush: HBRUSH,
+    bg: Option<Background>,
+    page: Page,
     controls: Controls,
     progress: Arc<Progress>,
     job_result: Arc<Mutex<Option<JobResult>>>,
@@ -240,7 +301,7 @@ fn run_ui() -> Result<(), String> {
     unsafe {
         let icc = INITCOMMONCONTROLSEX {
             dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
-            dwICC: ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_LINK_CLASS,
+            dwICC: ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES,
         };
         let _ = InitCommonControlsEx(&icc);
     }
@@ -256,18 +317,18 @@ fn run_ui() -> Result<(), String> {
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     let max_height = (screen_h - 100).max(480);
     let max_width = (screen_w - 40).max(700);
-    let fit_dpi = (((max_height as f64 / 680.0).min(max_width as f64 / 900.0)) * 96.0)
+    let fit_dpi = (((max_height as f64 / 520.0).min(max_width as f64 / 1120.0)) * 96.0)
         .floor()
         .max(80.0) as u32;
     let layout_dpi = system_dpi.min(fit_dpi).max(80);
     let scale = |value: i32| ((value as f64) * (layout_dpi as f64) / 96.0).round() as i32;
-    let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    let ex_style = WS_EX_CONTROLPARENT;
+    let style = WS_POPUP;
+    let ex_style = WS_EX_CONTROLPARENT | WS_EX_APPWINDOW;
     let mut rect = RECT {
         left: 0,
         top: 0,
-        right: scale(900),
-        bottom: scale(680),
+        right: scale(1120),
+        bottom: scale(520),
     };
     unsafe { AdjustWindowRectEx(&mut rect, style, false, ex_style) }
         .map_err(|e| format!("计算窗口尺寸失败：{e}"))?;
@@ -319,7 +380,10 @@ fn run_ui() -> Result<(), String> {
 
     unsafe {
         build_controls(hwnd, &mut *state_ptr);
+        (*state_ptr).bg = load_background();
+        (*state_ptr).switch_page(Page::Home);
         (*state_ptr).refresh_baseline();
+        (*state_ptr).set_initial_status();
         (*state_ptr).set_busy_ui();
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = UpdateWindow(hwnd);
@@ -386,7 +450,7 @@ fn register_class(hinstance: HINSTANCE) -> Result<(HICON, HICON), String> {
         hInstance: hinstance,
         hIcon: icon,
         hCursor: cursor,
-        hbrBackground: unsafe { GetSysColorBrush(COLOR_WINDOW) },
+        hbrBackground: HBRUSH(std::ptr::null_mut()),
         lpszMenuName: PCWSTR::null(),
         lpszClassName: CLASS_NAME,
     };
@@ -418,33 +482,51 @@ fn register_params_class(hinstance: HINSTANCE) -> Result<(), String> {
     Ok(())
 }
 
+fn make_font(dpi: u32, pixels: f64, weight: i32) -> HFONT {
+    let height = -(((pixels * dpi as f64 / 96.0).round()) as i32);
+    unsafe {
+        CreateFontW(
+            height,
+            0,
+            0,
+            0,
+            weight,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            DEFAULT_PITCH.0 as u32 | FF_DONTCARE.0 as u32,
+            w!("Microsoft YaHei UI"),
+        )
+    }
+}
+
 impl AppState {
     fn new(hwnd: HWND, cfg: Config, dpi: u32) -> Self {
         let dpi = dpi.max(80);
-        let height = -(((15.0 * dpi as f64 / 96.0).round()) as i32);
-        let font = unsafe {
-            CreateFontW(
-                height,
-                0,
-                0,
-                0,
-                FW_NORMAL.0 as i32,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                CLEARTYPE_QUALITY,
-                DEFAULT_PITCH.0 as u32 | FF_DONTCARE.0 as u32,
-                w!("Microsoft YaHei UI"),
-            )
-        };
+        let font = make_font(dpi, 15.0, FW_NORMAL.0 as i32);
+        let font_title = make_font(dpi, 26.0, FW_BOLD.0 as i32);
+        let font_page = make_font(dpi, 22.0, FW_BOLD.0 as i32);
+        let font_section = make_font(dpi, 16.0, FW_BOLD.0 as i32);
+        let font_small = make_font(dpi, 13.0, FW_NORMAL.0 as i32);
+        let font_button = make_font(dpi, 15.0, FW_BOLD.0 as i32);
         Self {
             hwnd,
             cfg,
             dpi,
             font,
+            font_title,
+            font_page,
+            font_section,
+            font_small,
+            font_button,
+            panel_brush: unsafe { CreateSolidBrush(COLOR_PANEL) },
+            edit_brush: unsafe { CreateSolidBrush(COLOR_EDIT_BG) },
+            bg: None,
+            page: Page::Home,
             controls: Controls::new(),
             progress: Arc::new(Progress::new()),
             job_result: Arc::new(Mutex::new(None)),
@@ -495,6 +577,66 @@ impl AppState {
         }
     }
 
+    fn page_controls(&self, page: Page) -> Vec<HWND> {
+        let c = &self.controls;
+        match page {
+            Page::Home => vec![
+                c.label_game,
+                c.edit_game,
+                c.browse_game,
+                c.label_victory,
+                c.edit_victory,
+                c.browse_victory,
+                c.label_home_info,
+                c.label_home_baseline,
+                c.check_series,
+                c.button_params,
+                c.label_home_hint,
+            ],
+            Page::Verify => vec![
+                c.label_mode,
+                c.radio_quick,
+                c.radio_full,
+                c.radio_skip,
+                c.hint_full,
+                c.button_verify,
+                c.label_baseline,
+                c.label_detail,
+                c.label_counters,
+            ],
+            Page::Save => vec![
+                c.button_overwrite_save,
+                c.button_backup_save,
+                c.label_save_note,
+            ],
+            Page::Settings => vec![
+                c.label_data,
+                c.edit_data,
+                c.browse_data,
+                c.label_cache,
+                c.edit_cache,
+                c.browse_cache,
+                c.button_log,
+                c.label_footer,
+            ],
+        }
+    }
+
+    fn switch_page(&mut self, page: Page) {
+        self.page = page;
+        for candidate in [Page::Home, Page::Verify, Page::Save, Page::Settings] {
+            let visible = candidate == page;
+            for hwnd in self.page_controls(candidate) {
+                unsafe {
+                    let _ = ShowWindow(hwnd, if visible { SW_SHOW } else { SW_HIDE });
+                }
+            }
+        }
+        unsafe {
+            let _ = InvalidateRect(Some(self.hwnd), None, true);
+        }
+    }
+
     fn refresh_baseline(&self) {
         let text = match manifest::read_baseline() {
             Ok(Some(baseline)) => {
@@ -519,17 +661,56 @@ impl AppState {
             Err(err) => format!("本地基线读取失败（{err}）"),
         };
         set_text(self.controls.label_baseline, &text);
+        set_text(self.controls.label_home_baseline, &text);
+    }
+
+    fn set_initial_status(&self) {
+        let game_dir_set = !self.cfg.game_dir.trim().is_empty();
+        let victory_set = !self.cfg.victory_exe.trim().is_empty();
+        if game_dir_set && victory_set && self.cfg.game_exe_path().is_file() {
+            set_status(self, "就绪。点击右下角“启动游戏”。", "配置已加载。");
+        } else if game_dir_set && victory_set {
+            set_status(
+                self,
+                "游戏主程序不存在，请检查游戏目录。",
+                "未找到 <游戏目录>\\game_scarlett_master.exe，请确认游戏目录是否正确。",
+            );
+        } else {
+            set_status(
+                self,
+                "请选择游戏目录和 victory.exe。",
+                "配置不完整，请先选择游戏目录与 victory.exe。",
+            );
+        }
     }
 
     fn update_mode_hint(&self) {
-        let text = if is_checked(self.controls.radio_skip) {
-            "跳过校验：不读取游戏文件，直接启动游戏。"
-        } else if is_checked(self.controls.radio_full) {
-            "完整校验会读取全部游戏文件；机械硬盘上约需 40–60 分钟。"
-        } else {
-            "快速校验只比对文件大小和修改时间，通常几秒完成。"
+        let (text, mode) = match self.cfg.mode {
+            VerifyMode::Skip => ("跳过校验：不读取游戏文件，直接启动游戏。", "跳过校验"),
+            VerifyMode::Full => (
+                "完整校验会读取全部游戏文件；机械硬盘上约需 40–60 分钟。",
+                "完整校验",
+            ),
+            VerifyMode::Quick => (
+                "快速校验只比对文件大小和修改时间，通常几秒完成。",
+                "快速校验",
+            ),
         };
         set_text(self.controls.hint_full, text);
+        set_text(
+            self.controls.label_home_info,
+            &format!("当前校验模式：{mode}"),
+        );
+    }
+
+    fn invalidate_modes(&self) {
+        for control in [
+            self.controls.radio_quick,
+            self.controls.radio_full,
+            self.controls.radio_skip,
+        ] {
+            let _ = unsafe { InvalidateRect(Some(control), None, false) };
+        }
     }
 
     fn sync_config(&mut self, validate: bool) -> Result<(), String> {
@@ -537,14 +718,6 @@ impl AppState {
         self.cfg.victory_exe = read_text(self.controls.edit_victory).trim().to_string();
         self.cfg.data_dir = read_text(self.controls.edit_data).trim().to_string();
         self.cfg.cache_dir = read_text(self.controls.edit_cache).trim().to_string();
-        self.cfg.mode = if is_checked(self.controls.radio_skip) {
-            VerifyMode::Skip
-        } else if is_checked(self.controls.radio_full) {
-            VerifyMode::Full
-        } else {
-            VerifyMode::Quick
-        };
-        self.cfg.console_series_s = is_checked(self.controls.check_series);
 
         if self.cfg.data_dir.is_empty() {
             let default = config::default_data_dir().to_string_lossy().into_owned();
@@ -748,96 +921,153 @@ impl AppState {
     }
 }
 
+fn create_label(
+    parent: HWND,
+    text: &str,
+    id: i32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    font: HFONT,
+) -> HWND {
+    create_control(
+        parent,
+        w!("STATIC"),
+        text,
+        WS_CHILD | WS_VISIBLE,
+        id,
+        x,
+        y,
+        w,
+        h,
+        font,
+    )
+}
+
+fn create_button(
+    parent: HWND,
+    text: &str,
+    id: i32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    font: HFONT,
+) -> HWND {
+    create_control(
+        parent,
+        w!("BUTTON"),
+        text,
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
+        id,
+        x,
+        y,
+        w,
+        h,
+        font,
+    )
+}
+
 unsafe fn build_controls(hwnd: HWND, state: &mut AppState) {
     let dpi = state.dpi;
     let s = move |value: i32| ((value as f64) * (dpi as f64) / 96.0).round() as i32;
     let font = state.font;
+    let small = state.font_small;
+    let section = state.font_section;
+    let button_font = state.font_button;
     let cfg = state.cfg.clone();
 
-    state.controls.group_paths = create_control(
+    // 右侧分页
+    state.controls.button_page_home = create_button(
         hwnd,
-        w!("BUTTON"),
-        "路径",
-        WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_GROUPBOX as u32),
-        2001,
-        s(16),
-        s(12),
-        s(868),
-        s(130),
-        font,
-    );
-    state.controls.group_settings = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "运行设置",
-        WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_GROUPBOX as u32),
-        2002,
-        s(16),
+        "启动",
+        ID_PAGE_HOME,
+        s(916),
+        s(118),
         s(172),
-        s(868),
-        s(188),
-        font,
+        s(42),
+        button_font,
     );
-    state.controls.group_status = create_control(
+    state.controls.button_page_verify = create_button(
         hwnd,
-        w!("BUTTON"),
-        "状态",
-        WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_GROUPBOX as u32),
-        2003,
-        s(16),
-        s(370),
-        s(868),
-        s(204),
-        font,
+        "校验",
+        ID_PAGE_VERIFY,
+        s(916),
+        s(170),
+        s(172),
+        s(42),
+        button_font,
+    );
+    state.controls.button_page_save = create_button(
+        hwnd,
+        "存档",
+        ID_PAGE_SAVE,
+        s(916),
+        s(222),
+        s(172),
+        s(42),
+        button_font,
+    );
+    state.controls.button_page_settings = create_button(
+        hwnd,
+        "设置",
+        ID_PAGE_SETTINGS,
+        s(916),
+        s(274),
+        s(172),
+        s(42),
+        button_font,
     );
 
-    state.controls.label_game = create_control(
+    state.controls.link_repo = create_button(
         hwnd,
-        w!("STATIC"),
-        "游戏目录",
-        WS_CHILD | WS_VISIBLE,
-        3001,
-        s(28),
-        s(42),
-        s(80),
-        s(22),
-        font,
+        "GitHub 仓库 ↗",
+        ID_REPO,
+        s(916),
+        s(348),
+        s(172),
+        s(26),
+        small,
     );
+    state.controls.button_exit =
+        create_button(hwnd, "退出", ID_EXIT, s(916), s(398), s(172), s(34), font);
+
+    // 启动页
+    state.controls.label_game =
+        create_label(hwnd, "游戏目录", 3001, s(40), s(148), s(92), s(22), small);
     state.controls.edit_game = create_control(
         hwnd,
         w!("EDIT"),
         &cfg.game_dir,
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
         ID_GAME_DIR,
-        s(112),
-        s(38),
-        s(660),
-        s(26),
-        font,
-    );
-    state.controls.browse_game = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "浏览…",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-        ID_BROWSE_GAME,
-        s(780),
-        s(38),
-        s(90),
-        s(26),
-        font,
-    );
-    state.controls.label_victory = create_control(
-        hwnd,
-        w!("STATIC"),
-        "victory.exe",
-        WS_CHILD | WS_VISIBLE,
-        3003,
+        s(140),
+        s(142),
+        s(590),
         s(28),
-        s(84),
-        s(80),
-        s(22),
         font,
+    );
+    state.controls.browse_game = create_button(
+        hwnd,
+        "浏览…",
+        ID_BROWSE_GAME,
+        s(742),
+        s(142),
+        s(96),
+        s(28),
+        font,
+    );
+
+    state.controls.label_victory = create_label(
+        hwnd,
+        "victory.exe",
+        3003,
+        s(40),
+        s(192),
+        s(92),
+        s(22),
+        small,
     );
     state.controls.edit_victory = create_control(
         hwnd,
@@ -845,194 +1075,269 @@ unsafe fn build_controls(hwnd: HWND, state: &mut AppState) {
         &cfg.victory_exe,
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
         ID_VICTORY_EXE,
-        s(112),
-        s(80),
-        s(660),
-        s(26),
+        s(140),
+        s(186),
+        s(590),
+        s(28),
         font,
     );
-    state.controls.browse_victory = create_control(
+    state.controls.browse_victory = create_button(
         hwnd,
-        w!("BUTTON"),
         "浏览…",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         ID_BROWSE_VICTORY,
-        s(780),
-        s(80),
-        s(90),
-        s(26),
+        s(742),
+        s(186),
+        s(96),
+        s(28),
         font,
     );
 
-    state.controls.label_data = create_control(
+    state.controls.label_home_info = create_label(
         hwnd,
-        w!("STATIC"),
-        "数据目录",
-        WS_CHILD | WS_VISIBLE,
-        3004,
-        s(28),
-        s(204),
-        s(80),
+        "当前校验模式：快速校验",
+        3008,
+        s(40),
+        s(236),
+        s(760),
         s(22),
         font,
     );
+    state.controls.label_home_baseline = create_label(
+        hwnd,
+        "内置基线：读取中…",
+        3009,
+        s(40),
+        s(262),
+        s(760),
+        s(22),
+        small,
+    );
+    state.controls.check_series = create_button(
+        hwnd,
+        "启动参数附加 --console series-s",
+        ID_SERIES,
+        s(40),
+        s(296),
+        s(420),
+        s(24),
+        font,
+    );
+    state.controls.button_params = create_button(
+        hwnd,
+        "启动参数…",
+        ID_PARAMS,
+        s(480),
+        s(292),
+        s(140),
+        s(32),
+        font,
+    );
+    state.controls.label_home_hint = create_label(
+        hwnd,
+        "配置文件与日志保存在启动器目录。",
+        3010,
+        s(40),
+        s(330),
+        s(760),
+        s(40),
+        small,
+    );
+
+    // 校验页
+    state.controls.label_mode = create_label(
+        hwnd,
+        "校验模式",
+        3006,
+        s(40),
+        s(142),
+        s(200),
+        s(24),
+        section,
+    );
+    state.controls.radio_quick = create_button(
+        hwnd,
+        "快速校验（大小 + 修改时间）",
+        ID_QUICK,
+        s(40),
+        s(174),
+        s(360),
+        s(24),
+        font,
+    );
+    state.controls.radio_full = create_button(
+        hwnd,
+        "完整校验（全部文件 SHA-256）",
+        ID_FULL,
+        s(40),
+        s(204),
+        s(360),
+        s(24),
+        font,
+    );
+    state.controls.radio_skip = create_button(
+        hwnd,
+        "跳过校验（直接启动）",
+        ID_SKIP,
+        s(40),
+        s(234),
+        s(360),
+        s(24),
+        font,
+    );
+    state.controls.hint_full = create_label(
+        hwnd,
+        "快速校验只比对文件大小和修改时间，通常几秒完成。",
+        3007,
+        s(40),
+        s(264),
+        s(780),
+        s(22),
+        small,
+    );
+    state.controls.button_verify = create_button(
+        hwnd,
+        "立即校验",
+        ID_VERIFY,
+        s(40),
+        s(296),
+        s(170),
+        s(36),
+        button_font,
+    );
+    state.controls.label_baseline = create_label(
+        hwnd,
+        "内置基线：读取中…",
+        4005,
+        s(40),
+        s(346),
+        s(800),
+        s(22),
+        small,
+    );
+    state.controls.label_detail =
+        create_label(hwnd, "—", 4003, s(40), s(372), s(800), s(20), small);
+    state.controls.label_counters =
+        create_label(hwnd, "—", 4004, s(40), s(396), s(800), s(20), small);
+
+    // 存档页
+    state.controls.button_overwrite_save = create_button(
+        hwnd,
+        "导入存档",
+        ID_OVERWRITE_SAVE,
+        s(40),
+        s(152),
+        s(260),
+        s(52),
+        button_font,
+    );
+    state.controls.button_backup_save = create_button(
+        hwnd,
+        "备份存档",
+        ID_BACKUP_SAVE,
+        s(40),
+        s(216),
+        s(260),
+        s(52),
+        button_font,
+    );
+    state.controls.label_save_note = create_label(
+        hwnd,
+        "导入：选择 ZIP；若含顶层 7952987A，会先删除数据目录中的 7952987A 与 saves 再覆盖。\r\n\
+         备份：只导出 7952987A\\saves，不包含 storage 等其他内容。\r\n\
+         操作前请先退出游戏。",
+        3011,
+        s(40),
+        s(288),
+        s(800),
+        s(84),
+        small,
+    );
+
+    // 设置页
+    state.controls.label_data =
+        create_label(hwnd, "数据目录", 3004, s(40), s(144), s(92), s(22), small);
     state.controls.edit_data = create_control(
         hwnd,
         w!("EDIT"),
         &cfg.data_dir,
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
         ID_DATA_DIR,
-        s(112),
-        s(200),
-        s(660),
-        s(26),
+        s(140),
+        s(138),
+        s(560),
+        s(28),
         font,
     );
-    state.controls.browse_data = create_control(
+    state.controls.browse_data = create_button(
         hwnd,
-        w!("BUTTON"),
         "浏览…",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         ID_BROWSE_DATA,
-        s(780),
-        s(200),
-        s(90),
-        s(26),
+        s(712),
+        s(138),
+        s(96),
+        s(28),
         font,
     );
 
-    state.controls.label_cache = create_control(
-        hwnd,
-        w!("STATIC"),
-        "缓存目录",
-        WS_CHILD | WS_VISIBLE,
-        3005,
-        s(28),
-        s(246),
-        s(80),
-        s(22),
-        font,
-    );
+    state.controls.label_cache =
+        create_label(hwnd, "缓存目录", 3005, s(40), s(190), s(92), s(22), small);
     state.controls.edit_cache = create_control(
         hwnd,
         w!("EDIT"),
         &cfg.cache_dir,
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
         ID_CACHE_DIR,
-        s(112),
-        s(242),
-        s(660),
-        s(26),
+        s(140),
+        s(184),
+        s(560),
+        s(28),
         font,
     );
-    state.controls.browse_cache = create_control(
+    state.controls.browse_cache = create_button(
         hwnd,
-        w!("BUTTON"),
         "浏览…",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
         ID_BROWSE_CACHE,
-        s(780),
-        s(242),
-        s(90),
-        s(26),
-        font,
-    );
-
-    state.controls.label_mode = create_control(
-        hwnd,
-        w!("STATIC"),
-        "校验模式",
-        WS_CHILD | WS_VISIBLE,
-        3006,
+        s(712),
+        s(184),
+        s(96),
         s(28),
-        s(286),
-        s(80),
-        s(22),
-        font,
-    );
-    state.controls.radio_quick = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "快速校验（大小 + 修改时间）",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTORADIOBUTTON as u32),
-        ID_QUICK,
-        s(120),
-        s(282),
-        s(220),
-        s(24),
-        font,
-    );
-    state.controls.radio_full = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "完整校验（全部文件 SHA-256）",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTORADIOBUTTON as u32),
-        ID_FULL,
-        s(360),
-        s(282),
-        s(280),
-        s(24),
-        font,
-    );
-    state.controls.radio_skip = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "跳过校验（直接启动）",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTORADIOBUTTON as u32),
-        ID_SKIP,
-        s(640),
-        s(282),
-        s(230),
-        s(24),
-        font,
-    );
-    state.controls.check_series = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "启动参数附加 --console series-s",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_AUTOCHECKBOX as u32),
-        ID_SERIES,
-        s(120),
-        s(310),
-        s(300),
-        s(24),
-        font,
-    );
-    state.controls.hint_full = create_control(
-        hwnd,
-        w!("STATIC"),
-        "完整校验会读取全部游戏文件；机械硬盘上约需 40–60 分钟。",
-        WS_CHILD | WS_VISIBLE,
-        3007,
-        s(112),
-        s(338),
-        s(740),
-        s(18),
-        font,
-    );
-    state.controls.button_params = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "启动参数…",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-        ID_PARAMS,
-        s(760),
-        s(304),
-        s(110),
-        s(26),
         font,
     );
 
-    state.controls.label_status = create_control(
+    state.controls.button_log = create_button(
         hwnd,
-        w!("STATIC"),
+        "打开日志",
+        ID_OPEN_LOG,
+        s(204),
+        s(268),
+        s(130),
+        s(36),
+        font,
+    );
+    state.controls.label_footer = create_label(
+        hwnd,
+        &format!(
+            "配置：{}\r\n日志：{}",
+            config::config_path().display(),
+            config::logs_dir().display()
+        ),
+        4006,
+        s(40),
+        s(318),
+        s(800),
+        s(48),
+        small,
+    );
+
+    // 底栏
+    state.controls.label_status = create_label(
+        hwnd,
         "就绪。请选择游戏目录和 victory.exe。",
-        WS_CHILD | WS_VISIBLE,
         4001,
-        s(28),
-        s(400),
-        s(840),
         s(24),
+        s(456),
+        s(760),
+        s(22),
         font,
     );
     state.controls.progress = create_control(
@@ -1041,10 +1346,10 @@ unsafe fn build_controls(hwnd: HWND, state: &mut AppState) {
         "",
         WS_CHILD | WS_VISIBLE,
         4002,
-        s(28),
-        s(430),
-        s(840),
-        s(22),
+        s(24),
+        s(486),
+        s(760),
+        s(10),
         font,
     );
     unsafe {
@@ -1061,161 +1366,477 @@ unsafe fn build_controls(hwnd: HWND, state: &mut AppState) {
             None,
         );
     }
-    state.controls.label_detail = create_control(
+    state.controls.button_cancel =
+        create_button(hwnd, "取消", ID_CANCEL, s(800), s(466), s(88), s(28), font);
+    state.controls.button_start = create_button(
         hwnd,
-        w!("STATIC"),
-        "—",
-        WS_CHILD | WS_VISIBLE,
-        4003,
-        s(28),
-        s(458),
-        s(840),
-        s(20),
-        font,
-    );
-    state.controls.label_counters = create_control(
-        hwnd,
-        w!("STATIC"),
-        "—",
-        WS_CHILD | WS_VISIBLE,
-        4004,
-        s(28),
-        s(482),
-        s(840),
-        s(20),
-        font,
-    );
-    state.controls.label_baseline = create_control(
-        hwnd,
-        w!("STATIC"),
-        "",
-        WS_CHILD | WS_VISIBLE,
-        4005,
-        s(28),
-        s(506),
-        s(840),
-        s(20),
-        font,
-    );
-    state.controls.label_footer = create_control(
-        hwnd,
-        w!("STATIC"),
-        &format!(
-            "配置：{}\r\n日志：{}",
-            config::config_path().display(),
-            config::logs_dir().display()
-        ),
-        WS_CHILD | WS_VISIBLE,
-        4006,
-        s(28),
-        s(526),
-        s(840),
-        s(36),
-        font,
-    );
-
-    state.controls.button_verify = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "校验",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-        ID_VERIFY,
-        s(36),
-        s(592),
-        s(108),
-        s(34),
-        font,
-    );
-    state.controls.button_start = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "开始游戏",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
+        "启动游戏",
         ID_START,
-        s(156),
-        s(592),
-        s(108),
-        s(34),
-        font,
-    );
-    state.controls.button_overwrite_save = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "导入存档",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-        ID_OVERWRITE_SAVE,
-        s(276),
-        s(592),
-        s(108),
-        s(34),
-        font,
-    );
-    state.controls.button_backup_save = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "备份存档",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-        ID_BACKUP_SAVE,
-        s(396),
-        s(592),
-        s(108),
-        s(34),
-        font,
-    );
-    state.controls.button_cancel = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "取消",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-        ID_CANCEL,
-        s(516),
-        s(592),
-        s(108),
-        s(34),
-        font,
-    );
-    state.controls.button_log = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "打开日志",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-        ID_OPEN_LOG,
-        s(636),
-        s(592),
-        s(108),
-        s(34),
-        font,
-    );
-    state.controls.button_exit = create_control(
-        hwnd,
-        w!("BUTTON"),
-        "退出",
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
-        ID_EXIT,
-        s(756),
-        s(592),
-        s(108),
-        s(34),
-        font,
-    );
-    state.controls.link_repo = create_control(
-        hwnd,
-        w!("SysLink"),
-        &format!("<a href=\"{REPO_URL}\">{REPO_URL}</a>"),
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-        ID_REPO,
-        s(250),
-        s(638),
-        s(420),
-        s(22),
-        font,
+        s(896),
+        s(454),
+        s(200),
+        s(50),
+        button_font,
     );
 
-    set_checked(state.controls.radio_quick, cfg.mode == VerifyMode::Quick);
-    set_checked(state.controls.radio_full, cfg.mode == VerifyMode::Full);
-    set_checked(state.controls.radio_skip, cfg.mode == VerifyMode::Skip);
-    set_checked(state.controls.check_series, cfg.console_series_s);
     state.update_mode_hint();
+}
+
+fn load_background() -> Option<Background> {
+    unsafe {
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream = factory.CreateStream().ok()?;
+        stream.InitializeFromMemory(BACKGROUND_JPEG).ok()?;
+        let decoder = factory
+            .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad)
+            .ok()?;
+        let frame = decoder.GetFrame(0).ok()?;
+        let converter = factory.CreateFormatConverter().ok()?;
+        converter
+            .Initialize(
+                &frame,
+                &GUID_WICPixelFormat32bppPBGRA,
+                WICBitmapDitherTypeNone,
+                None::<&windows::Win32::Graphics::Imaging::IWICPalette>,
+                0.0,
+                WICBitmapPaletteTypeCustom,
+            )
+            .ok()?;
+        let mut width = 0u32;
+        let mut height = 0u32;
+        converter.GetSize(&mut width, &mut height).ok()?;
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let mut bmi = BITMAPINFO::default();
+        bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        bmi.bmiHeader.biWidth = width as i32;
+        bmi.bmiHeader.biHeight = -(height as i32);
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB.0;
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        if bits.is_null() {
+            let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            return None;
+        }
+        let stride = width * 4;
+        let buffer = std::slice::from_raw_parts_mut(bits as *mut u8, (stride * height) as usize);
+        converter
+            .CopyPixels(std::ptr::null(), stride, buffer)
+            .ok()?;
+        Some(Background {
+            bitmap,
+            width: width as i32,
+            height: height as i32,
+        })
+    }
+}
+
+fn scale_px(dpi: u32, value: i32) -> i32 {
+    ((value as f64) * (dpi as f64) / 96.0).round() as i32
+}
+
+unsafe fn fill_rect(hdc: HDC, left: i32, top: i32, right: i32, bottom: i32, color: COLORREF) {
+    let rect = RECT {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    let brush = CreateSolidBrush(color);
+    if !brush.0.is_null() {
+        FillRect(hdc, &rect, brush);
+        let _ = DeleteObject(HGDIOBJ(brush.0));
+    }
+}
+
+unsafe fn fill_rect_alpha(
+    hdc: HDC,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    color: COLORREF,
+    alpha: u8,
+) {
+    let mem = CreateCompatibleDC(Some(hdc));
+    if mem.0.is_null() {
+        return;
+    }
+    let bitmap = CreateCompatibleBitmap(hdc, 1, 1);
+    if bitmap.0.is_null() {
+        let _ = DeleteDC(mem);
+        return;
+    }
+    let old = SelectObject(mem, HGDIOBJ(bitmap.0));
+    let brush = CreateSolidBrush(color);
+    if !brush.0.is_null() {
+        let pixel = RECT {
+            left: 0,
+            top: 0,
+            right: 1,
+            bottom: 1,
+        };
+        FillRect(mem, &pixel, brush);
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: alpha,
+            AlphaFormat: 0,
+        };
+        let _ = AlphaBlend(
+            hdc,
+            left,
+            top,
+            right - left,
+            bottom - top,
+            mem,
+            0,
+            0,
+            1,
+            1,
+            blend,
+        );
+        let _ = DeleteObject(HGDIOBJ(brush.0));
+    }
+    SelectObject(mem, old);
+    let _ = DeleteObject(HGDIOBJ(bitmap.0));
+    let _ = DeleteDC(mem);
+}
+
+unsafe fn draw_text_at(
+    hdc: HDC,
+    text: &str,
+    font: HFONT,
+    color: COLORREF,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    format: windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT,
+) {
+    let mut wide = util::wide(text);
+    let mut rect = RECT {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, color);
+    let old = SelectObject(hdc, HGDIOBJ(font.0));
+    DrawTextW(hdc, &mut wide, &mut rect, format);
+    SelectObject(hdc, old);
+}
+
+unsafe fn paint_main(state: &AppState, hwnd: HWND) {
+    let mut paint = PAINTSTRUCT::default();
+    let hdc = BeginPaint(hwnd, &mut paint);
+    let mut client = RECT::default();
+    let _ = GetClientRect(hwnd, &mut client);
+    let width = client.right;
+    let height = client.bottom;
+    fill_rect(hdc, 0, 0, width, height, COLOR_BG);
+
+    if let Some(bg) = &state.bg {
+        let scale = (width as f64 / bg.width as f64)
+            .max(height as f64 / bg.height as f64)
+            .max(0.0001);
+        let source_w = ((width as f64 / scale) as i32).min(bg.width);
+        let source_h = ((height as f64 / scale) as i32).min(bg.height);
+        let source_x = ((bg.width - source_w) / 2).max(0);
+        let source_y = ((bg.height - source_h) / 2).max(0);
+        let mem = CreateCompatibleDC(Some(hdc));
+        if !mem.0.is_null() {
+            let old = SelectObject(mem, HGDIOBJ(bg.bitmap.0));
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 120,
+                AlphaFormat: 0,
+            };
+            let _ = AlphaBlend(
+                hdc, 0, 0, width, height, mem, source_x, source_y, source_w, source_h, blend,
+            );
+            SelectObject(mem, old);
+            let _ = DeleteDC(mem);
+        }
+    }
+
+    let dpi = state.dpi;
+    let s = |v: i32| scale_px(dpi, v);
+    fill_rect_alpha(hdc, s(16), s(78), s(896), s(438), COLOR_PANEL, 217);
+    fill_rect_alpha(hdc, s(904), s(78), s(1104), s(438), COLOR_PANEL_2, 217);
+    fill_rect_alpha(hdc, 0, s(446), width, height, COLOR_BOTTOM, 217);
+    fill_rect(hdc, s(16), s(78), s(896), s(80), COLOR_ACCENT);
+    fill_rect(hdc, s(16), s(438), s(896), s(440), COLOR_ACCENT);
+
+    let title_color = COLOR_TEXT;
+    draw_text_at(
+        hdc,
+        "THAT GAME LAUNCHER",
+        state.font_title,
+        title_color,
+        s(28),
+        s(18),
+        s(700),
+        s(60),
+        DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+    );
+    let mut title_width = RECT::default();
+    let mut title_wide = util::wide("THAT GAME LAUNCHER");
+    let old_font = SelectObject(hdc, HGDIOBJ(state.font_title.0));
+    let _ = DrawTextW(
+        hdc,
+        &mut title_wide,
+        &mut title_width,
+        DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+    );
+    SelectObject(hdc, old_font);
+    let version_left = s(28) + title_width.right + s(12);
+    draw_text_at(
+        hdc,
+        &format!("v{}", env!("CARGO_PKG_VERSION")),
+        state.font_small,
+        COLOR_MUTED,
+        version_left,
+        s(27),
+        version_left + s(200),
+        s(57),
+        DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+    );
+    draw_text_at(
+        hdc,
+        "GTA VI · 完整性校验启动器",
+        state.font_small,
+        COLOR_MUTED,
+        s(30),
+        s(56),
+        s(700),
+        s(80),
+        DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+    );
+
+    let (page_title, page_hint) = match state.page {
+        Page::Home => ("开始游戏", "选择游戏目录与 victory.exe，然后从右下角启动。"),
+        Page::Verify => ("完整性校验", "选择校验强度；也可以点“立即校验”马上检查。"),
+        Page::Save => (
+            "存档管理",
+            "备份或导入 7952987A 存档，操作前请确认游戏已退出。",
+        ),
+        Page::Settings => ("设置", "数据/缓存目录、启动参数与日志。"),
+    };
+    fill_rect(hdc, s(24), s(106), s(29), s(134), COLOR_ACCENT);
+    draw_text_at(
+        hdc,
+        page_title,
+        state.font_page,
+        COLOR_TEXT,
+        s(40),
+        s(84),
+        s(820),
+        s(116),
+        DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+    );
+    draw_text_at(
+        hdc,
+        page_hint,
+        state.font_small,
+        COLOR_MUTED,
+        s(42),
+        s(112),
+        s(820),
+        s(132),
+        DT_LEFT | DT_SINGLELINE | DT_NOPREFIX,
+    );
+
+    let _ = EndPaint(hwnd, &paint);
+}
+
+unsafe fn draw_item(state: &AppState, dis: &DRAWITEMSTRUCT) -> bool {
+    let id = dis.CtlID as i32;
+    if matches!(id, ID_QUICK | ID_FULL | ID_SKIP | ID_SERIES) {
+        return draw_choice_item(state, dis, id);
+    }
+    let selected_page = match id {
+        ID_PAGE_HOME => state.page == Page::Home,
+        ID_PAGE_VERIFY => state.page == Page::Verify,
+        ID_PAGE_SAVE => state.page == Page::Save,
+        ID_PAGE_SETTINGS => state.page == Page::Settings,
+        _ => false,
+    };
+    let disabled = dis.itemState.0 & ODS_DISABLED.0 != 0;
+    let pressed = dis.itemState.0 & ODS_SELECTED.0 != 0;
+    let is_page = matches!(
+        id,
+        ID_PAGE_HOME | ID_PAGE_VERIFY | ID_PAGE_SAVE | ID_PAGE_SETTINGS
+    );
+    let is_repo = id == ID_REPO;
+
+    let (mut background, mut foreground) = if disabled {
+        (COLOR_PANEL_2, COLOR_MUTED)
+    } else if is_repo {
+        (COLOR_PANEL_2, COLOR_ACCENT)
+    } else if id == ID_START || id == ID_VERIFY {
+        (COLOR_ACCENT, COLOR_TEXT)
+    } else if id == ID_CANCEL || id == ID_EXIT {
+        (COLOR_DANGER, COLOR_TEXT)
+    } else if is_page && selected_page {
+        (COLOR_ACCENT, COLOR_TEXT)
+    } else {
+        (COLOR_PANEL_2, COLOR_TEXT)
+    };
+    if pressed && !disabled {
+        background = if background == COLOR_ACCENT {
+            COLOR_ACCENT_DARK
+        } else {
+            COLOR_EDIT_BG
+        };
+        foreground = COLOR_TEXT;
+    }
+
+    fill_rect(
+        dis.hDC,
+        dis.rcItem.left,
+        dis.rcItem.top,
+        dis.rcItem.right,
+        dis.rcItem.bottom,
+        background,
+    );
+    if is_page && selected_page && !disabled {
+        fill_rect(
+            dis.hDC,
+            dis.rcItem.left,
+            dis.rcItem.top,
+            dis.rcItem.left + scale_px(state.dpi, 4),
+            dis.rcItem.bottom,
+            COLOR_ACCENT,
+        );
+    }
+
+    let text = read_text(dis.hwndItem);
+    let font = if !is_page
+        && (id == ID_START || id == ID_VERIFY || id == ID_OVERWRITE_SAVE || id == ID_BACKUP_SAVE)
+    {
+        state.font_button
+    } else if is_repo {
+        state.font_small
+    } else {
+        state.font
+    };
+    let format = if is_page {
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX
+    } else if is_repo {
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX
+    } else {
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX
+    };
+    let mut rect = dis.rcItem;
+    if is_page || is_repo {
+        rect.left += scale_px(state.dpi, 10);
+    }
+    let mut wide = util::wide(&text);
+    SetBkMode(dis.hDC, TRANSPARENT);
+    SetTextColor(dis.hDC, foreground);
+    let old = SelectObject(dis.hDC, HGDIOBJ(font.0));
+    DrawTextW(dis.hDC, &mut wide, &mut rect, format);
+    SelectObject(dis.hDC, old);
+    true
+}
+
+unsafe fn draw_choice_item(state: &AppState, dis: &DRAWITEMSTRUCT, id: i32) -> bool {
+    let checked = match id {
+        ID_QUICK => state.cfg.mode == VerifyMode::Quick,
+        ID_FULL => state.cfg.mode == VerifyMode::Full,
+        ID_SKIP => state.cfg.mode == VerifyMode::Skip,
+        ID_SERIES => state.cfg.console_series_s,
+        _ => false,
+    };
+    let row = dis.rcItem;
+    fill_rect_alpha(
+        dis.hDC,
+        row.left,
+        row.top,
+        row.right,
+        row.bottom,
+        COLOR_PANEL,
+        217,
+    );
+
+    let dpi = state.dpi;
+    let size = scale_px(dpi, 13).max(10);
+    let left = row.left + scale_px(dpi, 8);
+    let top = (row.top + row.bottom - size) / 2;
+    let right = left + size;
+    let bottom = top + size;
+    let outer = CreateSolidBrush(if checked { COLOR_ACCENT } else { COLOR_MUTED });
+    if !outer.0.is_null() {
+        let old = SelectObject(dis.hDC, HGDIOBJ(outer.0));
+        if id == ID_SERIES {
+            FillRect(
+                dis.hDC,
+                &RECT {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                },
+                outer,
+            );
+        } else {
+            let _ = Ellipse(dis.hDC, left, top, right, bottom);
+        }
+        SelectObject(dis.hDC, old);
+        let _ = DeleteObject(HGDIOBJ(outer.0));
+    }
+    if id == ID_SERIES {
+        fill_rect(
+            dis.hDC,
+            left + 2,
+            top + 2,
+            right - 2,
+            bottom - 2,
+            if checked { COLOR_ACCENT } else { COLOR_EDIT_BG },
+        );
+        if checked {
+            fill_rect(
+                dis.hDC,
+                left + 4,
+                top + 4,
+                right - 4,
+                bottom - 4,
+                COLOR_TEXT,
+            );
+        }
+    } else {
+        fill_rect(
+            dis.hDC,
+            left + 4,
+            top + 4,
+            right - 4,
+            bottom - 4,
+            if checked { COLOR_TEXT } else { COLOR_EDIT_BG },
+        );
+    }
+
+    let mut rect = row;
+    rect.left = right + scale_px(dpi, 10);
+    let text = read_text(dis.hwndItem);
+    let mut wide = util::wide(&text);
+    SetBkMode(dis.hDC, TRANSPARENT);
+    SetTextColor(dis.hDC, COLOR_TEXT);
+    let old = SelectObject(dis.hDC, HGDIOBJ(state.font.0));
+    DrawTextW(
+        dis.hDC,
+        &mut wide,
+        &mut rect,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+    );
+    SelectObject(dis.hDC, old);
+    true
 }
 
 fn create_control(
@@ -1306,26 +1927,78 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             PostQuitMessage(0);
             LRESULT(0)
         }
-        WM_CTLCOLORSTATIC => {
+        WM_ERASEBKGND => LRESULT(1),
+        WM_NCHITTEST => {
+            let x = (lparam.0 & 0xFFFF) as u16 as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
+            let mut window = RECT::default();
+            let _ = GetWindowRect(hwnd, &mut window);
+            if x >= window.left
+                && x < window.right
+                && y >= window.top
+                && y < window.top + scale_px(state.dpi, 68)
+            {
+                // HTCAPTION: 无标题栏窗口仍可用顶部区域拖动。
+                LRESULT(2)
+            } else {
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+        }
+        WM_PAINT => {
+            unsafe { paint_main(state, hwnd) };
+            LRESULT(0)
+        }
+        WM_DRAWITEM => {
+            let dis = lparam.0 as *const DRAWITEMSTRUCT;
+            if !dis.is_null()
+                && unsafe { (*dis).CtlType } == ODT_BUTTON
+                && unsafe { draw_item(state, &*dis) }
+            {
+                return LRESULT(1);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_CTLCOLOREDIT => {
             let hdc = HDC(wparam.0 as *mut c_void);
             unsafe {
                 let _ = SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, COLOR_TEXT);
+                SetBkColor(hdc, COLOR_EDIT_BG);
             }
-            unsafe { LRESULT(GetSysColorBrush(COLOR_WINDOW).0 as isize) }
+            LRESULT(state.edit_brush.0 as isize)
+        }
+        WM_CTLCOLORBTN => {
+            let hdc = HDC(wparam.0 as *mut c_void);
+            unsafe {
+                let _ = SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, COLOR_TEXT);
+            }
+            LRESULT(state.panel_brush.0 as isize)
+        }
+        WM_CTLCOLORSTATIC => {
+            let hdc = HDC(wparam.0 as *mut c_void);
+            let control = HWND(lparam.0 as *mut c_void);
+            let controls = &state.controls;
+            let muted = control == controls.label_home_baseline
+                || control == controls.label_home_hint
+                || control == controls.label_save_note
+                || control == controls.label_footer
+                || control == controls.label_detail
+                || control == controls.label_counters
+                || control == controls.hint_full;
+            unsafe {
+                let _ = SetBkMode(hdc, TRANSPARENT);
+                SetTextColor(hdc, if muted { COLOR_MUTED } else { COLOR_TEXT });
+            }
+            // Static labels sit on custom-painted translucent panels. A solid
+            // brush would put an opaque rectangle behind every label; return
+            // the hollow stock brush so the panel texture stays visible.
+            let hollow = GetStockObject(HOLLOW_BRUSH);
+            LRESULT(HBRUSH(hollow.0).0 as isize)
         }
         WM_TIMER => {
             if state.job_running && state.job_cancellable {
                 update_progress(state);
-            }
-            LRESULT(0)
-        }
-        WM_NOTIFY => {
-            let header = lparam.0 as *const NMHDR;
-            if !header.is_null()
-                && unsafe { (*header).idFrom } == ID_REPO as usize
-                && matches!(unsafe { (*header).code }, NM_CLICK | NM_RETURN)
-            {
-                util::open_url(REPO_URL);
             }
             LRESULT(0)
         }
@@ -1353,29 +2026,34 @@ impl AppState {
                 self.browse_folder(ID_CACHE_DIR, "选择缓存目录（VICTORY_CACHE_DIR）")
             }
             ID_QUICK => {
-                set_checked(self.controls.radio_quick, true);
-                set_checked(self.controls.radio_full, false);
-                set_checked(self.controls.radio_skip, false);
+                self.cfg.mode = VerifyMode::Quick;
+                self.invalidate_modes();
                 self.update_mode_hint();
             }
             ID_FULL => {
-                set_checked(self.controls.radio_quick, false);
-                set_checked(self.controls.radio_full, true);
-                set_checked(self.controls.radio_skip, false);
+                self.cfg.mode = VerifyMode::Full;
+                self.invalidate_modes();
                 self.update_mode_hint();
             }
             ID_SKIP => {
-                set_checked(self.controls.radio_quick, false);
-                set_checked(self.controls.radio_full, false);
-                set_checked(self.controls.radio_skip, true);
+                self.cfg.mode = VerifyMode::Skip;
+                self.invalidate_modes();
                 self.update_mode_hint();
             }
-            ID_SERIES => {}
+            ID_SERIES => {
+                self.cfg.console_series_s = !self.cfg.console_series_s;
+                let _ = unsafe { InvalidateRect(Some(self.controls.check_series), None, false) };
+            }
+            ID_PAGE_HOME => self.switch_page(Page::Home),
+            ID_PAGE_VERIFY => self.switch_page(Page::Verify),
+            ID_PAGE_SAVE => self.switch_page(Page::Save),
+            ID_PAGE_SETTINGS => self.switch_page(Page::Settings),
             ID_VERIFY => spawn_verify(self, false),
             ID_START => spawn_verify(self, true),
             ID_OVERWRITE_SAVE => self.choose_import_archive(),
             ID_BACKUP_SAVE => self.backup_save(),
             ID_PARAMS => self.edit_launch_params(),
+            ID_REPO => util::open_url(REPO_URL),
             ID_BUILD => spawn_build(self, true),
             ID_CANCEL => self.cancel_job(),
             ID_OPEN_LOG => self.open_last_log(),
@@ -2370,24 +3048,6 @@ fn read_text(hwnd: HWND) -> String {
     let copied = unsafe { GetWindowTextW(hwnd, &mut buffer) };
     let copied = copied.max(0) as usize;
     String::from_utf16_lossy(&buffer[..copied.min(length as usize)])
-}
-
-fn is_checked(hwnd: HWND) -> bool {
-    if hwnd == EMPTY_HWND {
-        return false;
-    }
-    let result = unsafe { SendMessageW(hwnd, BM_GETCHECK, None, None) };
-    result.0 as u32 == BST_CHECKED.0
-}
-
-fn set_checked(hwnd: HWND, checked: bool) {
-    if hwnd == EMPTY_HWND {
-        return;
-    }
-    let state = if checked { BST_CHECKED } else { BST_UNCHECKED };
-    unsafe {
-        SendMessageW(hwnd, BM_SETCHECK, Some(WPARAM(state.0 as usize)), None);
-    }
 }
 
 fn confirm_full_verify(owner: HWND) -> bool {
